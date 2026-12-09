@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.1.0"
+VERSAO = "1.2.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -727,6 +727,8 @@ class App(ctk.CTk):
         for e in ("funcionario", "gerar", "manutencao"):
             if e in etapas:
                 jan.add(e)
+        if "funcionario" in etapas:
+            jan.add("funcionario_busca")
         return [k for k, v in PONTOS.items() if v[0] in jan and not k.startswith("mi_")]
 
     def _resumo_execucao(self):
@@ -1168,7 +1170,8 @@ class App(ctk.CTk):
                      "confirmar_avisos": "Confirmar (Enter) janelas de aviso do PcPonto",
                      "parar_no_erro": "Parar tudo no primeiro erro",
                      "fechar_janelas_no_erro": "Fechar janelas abertas após um erro",
-                     "atualizar_auto": "Atualizar o robô automaticamente ao abrir"}
+                     "atualizar_auto": "Atualizar o robô automaticamente ao abrir",
+                     "funcionario_duplo_clique": "Funcionários: abrir a edição com dois cliques na lista"}
         g = secao("Opções")
         self.cfg_switch = {}
         for k, r in rotulos_o.items():
@@ -1184,7 +1187,7 @@ class App(ctk.CTk):
 
         g = secao("Posição dos itens nos menus (0 = primeiro item)")
         nomes_m = {"horario_dia": "Cadastros › Horários por dia", "escala": "Cadastros › Escalas",
-                   "quadro": "Cadastros › Quadro de horários", "funcionario": "Cadastros › Funcionários",
+                   "quadro": "Cadastros › Quadro de horários", "funcionario_busca": "Cadastros › Funcionários",
                    "gerar": "Ponto › Gerar escalas", "manutencao": "Ponto › Manutenção do cartão"}
         for i, (k, r) in enumerate(nomes_m.items()):
             f, e = campo(g, r, 100)
@@ -1283,6 +1286,9 @@ AJUDA = """PRIMEIRA VEZ (uma vez só)
    Dica: deixe o PcPonto sempre do mesmo tamanho (de preferência maximizado) quando for usar o robô.
    Na janela "PcPonto (janela principal)" calibre também os ITENS dos menus: clique no menu
    (ex.: Cadastros) para abri-lo, pare o mouse sobre o item pedido e aperte F8.
+   Para trocar o horário do funcionário calibre duas telas: "Funcionários – lista/pesquisa" (o campo
+   onde digita o código e a linha do funcionário onde se dá os dois cliques) e "Cadastro de
+   funcionários (edição)" (a tela que abre depois dos dois cliques).
 3. Rode primeiro em "Passo a passo" com 1 funcionário de teste e confira no PcPonto.
 
 NO DIA A DIA

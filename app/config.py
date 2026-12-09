@@ -15,7 +15,9 @@ JANELAS = {
                     "assinatura": [r"^&?Ativa$"], "sem": [r"^&?Ativo$"]},
     "quadro":      {"nome": "Cadastro de quadro de horários",   "titulo": r"^Cadastro de quadro de hor.rios",
                     "assinatura": [r"Pegar primeiro hor"]},
-    "funcionario": {"nome": "Cadastro de funcionários",         "titulo": r"^Cadastro de funcion.rios",
+    "funcionario_busca": {"nome": "Funcionários – lista/pesquisa (abre pelo menu)",
+                          "titulo": r"^(Pesquisa|Consulta|Localizar).*funcion|^Funcion.rios$"},
+    "funcionario": {"nome": "Cadastro de funcionários (edição)",         "titulo": r"^Cadastro de funcion.rios",
                     "assinatura": [r"Mensalista|Estagi.rio"]},
     "gerar":       {"nome": "Gerar escala",                     "titulo": r"^Gerar escala",
                     "assinatura": [r"Sobrescrever"], "sem": [r"Sobreaviso", r"Ignorar horas"]},
@@ -28,6 +30,7 @@ MENUS = {
     "horario_dia": ("Cadastros", "Horários por dia", 13),
     "escala":      ("Cadastros", "Escalas", 14),
     "quadro":      ("Cadastros", "Quadro de horários", 12),
+    "funcionario_busca": ("Cadastros", "Funcionários", 11),
     "funcionario": ("Cadastros", "Funcionários", 11),
     "gerar":       ("Ponto", "Gerar escalas", 6),
     "manutencao":  ("Ponto", "Manutenção do cartão", 7),
@@ -80,6 +83,8 @@ PONTOS = {
     "qh_salvar":          ("quadro", "Botão Salvar", 0.659, 0.947),
     "qh_sair":            ("quadro", "Botão Sair", 0.932, 0.947),
 
+    "fb_codigo":          ("funcionario_busca", "Campo onde digita o código (ou pesquisa) do funcionário", 0.15, 0.10),
+    "fb_abrir":           ("funcionario_busca", "Onde dar DOIS cliques para abrir a edição (linha do funcionário)", 0.40, 0.30),
     "fu_codigo":          ("funcionario", "Campo Código", 0.133, 0.070),
     "fu_aba_principal":   ("funcionario", "Aba 'Principal'", 0.058, 0.129),
     "fu_horario":         ("funcionario", "Campo 'Horário' (código do quadro)", 0.607, 0.256),
@@ -124,6 +129,7 @@ PADRAO = {
         "parar_no_erro": True,
         "fechar_janelas_no_erro": True,
         "atualizar_auto": True,
+        "funcionario_duplo_clique": True,   # a lista do menu Funcionários abre a edição com 2 cliques
     },
     "teclas": {
         "carregar_codigo": "{ENTER}",                # depois de digitar um código para abrir o registro
@@ -155,6 +161,10 @@ class Config:
                         self.data[sec].update(val)
             except Exception:
                 pass
+        # 1.2.0: a tela aberta pelo menu Funcionários é a LISTA; a classe aprendida antes pode ser dela
+        if not self.data["opcoes"].get("migr_1_2"):
+            self.data["classes"].pop("funcionario", None)
+            self.data["opcoes"]["migr_1_2"] = True
 
     def save(self):
         self.path.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")

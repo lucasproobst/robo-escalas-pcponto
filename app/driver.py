@@ -433,7 +433,7 @@ class Driver:
         menu, item, _ = MENUS[janela]
         idx = int(self.cfg.data["menus"].get(janela, MENUS[janela][2]))
         cabecalho = "menu_cadastros" if menu == "Cadastros" else "menu_ponto"
-        item_ponto = f"mi_{janela}"
+        item_ponto = {"funcionario_busca": "mi_funcionario"}.get(janela, f"mi_{janela}")
         extra = int(self.cfg.data["opcoes"].get("menu_setas_extra", 1))
         tentativas = []
         if self.cfg.calibrado(item_ponto):
@@ -531,7 +531,7 @@ class Driver:
 
     def fechar_tudo(self):
         """Usado depois de um erro: fecha as janelas de cadastro abertas sem salvar."""
-        for j in ("manutencao", "gerar", "funcionario", "quadro", "escala", "horario_dia"):
+        for j in ("manutencao", "gerar", "funcionario", "funcionario_busca", "quadro", "escala", "horario_dia"):
             h = self.achar(j, timeout=0, obrigatorio=False)
             if h:
                 self.log(f"  fechando '{JANELAS[j]['nome']}'")
@@ -621,14 +621,56 @@ class Driver:
         self.fechar("quadro", "qh_sair")
         return novo
 
+    def abrir_funcionario(self, cod_func: int) -> int:
+        """Menu Cadastros > Funcionários. Se abrir uma lista, acha o funcionário e dá dois cliques
+        para abrir a tela de edição (como se faz à mão)."""
+        classes = self.cfg.data.get("classes")
+        hb = self.abrir("funcionario_busca")
+        if bate(hb, "funcionario", classes) or not self.cfg.o("funcionario_duplo_clique"):
+            self.atual["funcionario"] = hb
+            self.preencher("fu_codigo", cod_func, self.cfg.k("carregar_codigo"))
+            self.espera(0.8)
+            self.avisos()
+            return hb
+        self.preencher("fb_codigo", cod_func, self.cfg.k("carregar_codigo"))
+        self.espera(1.0)
+        self.avisos()
+        for tentativa in ("dois cliques", "Enter"):
+            antes = set(candidatos(self.meu_pid, self.pid))
+            if tentativa == "dois cliques":
+                self.foco(hb)
+                x, y = self.xy("fb_abrir")
+                self._mouse.double_click(coords=(x, y))
+            else:
+                self.foco(hb)
+                self.teclas("{ENTER}")
+            fim = time.time() + 6
+            while time.time() < fim:
+                h = procurar("funcionario", self.meu_pid, self.pid, classes)
+                if not h:
+                    novas = [w for w in candidatos(self.meu_pid, self.pid)
+                             if w not in antes and w != hb and classe(w) not in POPUPS]
+                    h = novas[0] if novas else None
+                if h:
+                    self.atual["funcionario"] = h
+                    if not titulo(h) and h != hb:
+                        self.cfg.data.setdefault("classes", {})["funcionario"] = classe(h)
+                        self.cfg.save()
+                    self.log(f"  edição do funcionário {cod_func} aberta ({tentativa})")
+                    self.espera(self.cfg.t("abrir_janela"))
+                    self.foco(h)
+                    return h
+                self.espera(0.25)
+            self.log(f"  {tentativa} não abriu a edição")
+        self.print_tela("funcionario")
+        raise ErroBot("Achei a lista de funcionários, mas a tela de edição não abriu. Em Calibração, "
+                      "janela 'Funcionários – lista/pesquisa', calibre o ponto onde dar os dois cliques.")
+
     def trocar_quadro_funcionario(self, cod_func: int, quadro_novo: int,
                                   quadro_antigo: int | None,
                                   periodo_antigo: tuple[str, str] | None) -> int:
         """Passos 11-15. Retorna o código do quadro antigo."""
-        self.abrir("funcionario")
-        self.preencher("fu_codigo", cod_func, self.cfg.k("carregar_codigo"))
-        self.espera(0.8)
-        self.avisos()
+        self.abrir_funcionario(cod_func)
         lido = self.ler_int("fu_codigo")
         if lido is not None and lido != cod_func:
             raise ErroBot(f"Funcionário {cod_func} não abriu (o campo mostra {lido}).")

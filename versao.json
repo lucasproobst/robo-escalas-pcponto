@@ -1,11 +1,11 @@
 {
-  "versao": "1.1.0",
-  "notas": "Telas sem título reconhecidas, cadastro só de horários por dia, atualização automática.",
+  "versao": "1.2.0",
+  "notas": "Funcionários: o robô agora acha o funcionário na lista e dá DOIS cliques para abrir a tela de edição. Calibre a tela 'Funcionários – lista/pesquisa'.",
   "arquivos": {
-    "app.py": "a45c0e7a3b33ad813fc49f4b907cab7e2b3648d4c8227958a848550603081d4c",
+    "app.py": "eaa50fba5e6109d115755655a1e9e466dd14be4c9c07a4c25c145652176a6333",
     "model.py": "b79905a908f2bd89ef473a12be1e6f48e3cf03bcfecef1cb242650a40836ac4e",
-    "config.py": "51c742e71a7fce2f8818b37d774d1aa80e3276c6c5276fcff19aeda6e4cf3f5c",
-    "driver.py": "540472fc54891964714c12d87d2e997f69a658c3373eeb612143e3fd2e36233c",
+    "config.py": "3920ee5f172a5951f1e7c5404e71a042e51f57d22ac2dad199cd85842834425f",
+    "driver.py": "4258ff34d9dab974448e7e791001259859e80746fafe227358f67c825d62af90",
     "runner.py": "381f1ae1228094b5ef6456d67e9acf0b9613f3fdf250d7518082583ef371651c",
     "updater.py": "3f2bc37c45ae687b06f8932ef40dcf146c975dedded2c6121c80c021a8c1cae9"
   }
