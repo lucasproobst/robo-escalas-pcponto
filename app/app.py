@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.4.0"
+VERSAO = "1.5.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -147,8 +147,14 @@ class App(ctk.CTk):
         self.mostrar("horarios")
         self.after(100, self._loop)
         self.protocol("WM_DELETE_WINDOW", self._sair)
+        self._ultimo_uso = 0.0
+        self._upd_pendente = None
+        self._verificando = False
+        self.bind_all("<Key>", self._uso, add="+")
+        self.bind_all("<Button>", self._uso, add="+")
+        self.after(300, self._restaurar_reinicio)
         if self.cfg.data["opcoes"].get("atualizar_auto", True):
-            self.after(1500, lambda: self._checar_atualizacao(manual=False))
+            self.after(2000, self._ciclo_atualizacao)
 
     def _dados_iniciais(self):
         """Na primeira abertura depois de instalar, junta à lista os horários que vieram no instalador."""
@@ -178,7 +184,69 @@ class App(ctk.CTk):
         self.job.save()
 
     # ------------------------------------------------------------ atualização
+    INTERVALO_ATUALIZACAO_MS = 3 * 60 * 1000
+
+    def _uso(self, _ev=None):
+        import time
+        self._ultimo_uso = time.time()
+
+    def _ciclo_atualizacao(self):
+        """Procura versão nova a cada 3 minutos, em segundo plano."""
+        if self.cfg.data["opcoes"].get("atualizar_auto", True) and not self._verificando \
+                and not self._upd_pendente:
+            self._checar_atualizacao(manual=False)
+        self.after(self.INTERVALO_ATUALIZACAO_MS, self._ciclo_atualizacao)
+
+    def _toast(self, texto, cor=OK, segundos=8):
+        try:
+            t = ctk.CTkFrame(self, fg_color=CARD2, corner_radius=12, border_width=1, border_color=cor)
+            ctk.CTkLabel(t, text=texto, wraplength=420, justify="left").pack(padx=16, pady=10)
+            t.place(relx=1.0, rely=1.0, x=-20, y=-20, anchor="se")
+            self.after(segundos * 1000, t.destroy)
+        except Exception:
+            pass
+
+    def _tentar_aplicar(self):
+        """Reabre o robô na versão nova sozinho, quando ele não está ocupado."""
+        import time
+        if not self._upd_pendente:
+            return
+        ocupado = self.rodando or self.assistente or (time.time() - self._ultimo_uso) < 20
+        if ocupado:
+            self.after(5000, self._tentar_aplicar)
+            return
+        self._reiniciar_silencioso()
+
+    def _reiniciar_silencioso(self):
+        import json
+        ver, notas = self._upd_pendente
+        try:
+            estado = {"pagina": getattr(self, "pagina_atual", "horarios"), "geometria": self.geometry(),
+                      "maximizado": self.state() == "zoomed", "versao": ver, "notas": notas}
+            (data_dir() / "reinicio.json").write_text(json.dumps(estado, ensure_ascii=False), encoding="utf-8")
+        except Exception:
+            pass
+        self._reiniciar()
+
+    def _restaurar_reinicio(self):
+        import json
+        p = data_dir() / "reinicio.json"
+        if not p.exists():
+            return
+        try:
+            est = json.loads(p.read_text(encoding="utf-8"))
+            p.unlink()
+            self.geometry(est.get("geometria", ""))
+            if est.get("maximizado"):
+                self.state("zoomed")
+            self.mostrar(est.get("pagina", "horarios"))
+            self._toast(f"✔ Atualizado para a versão {VERSAO}. {est.get('notas', '')}")
+        except Exception:
+            pass
+
     def _checar_atualizacao(self, manual=True):
+        self._verificando = True
+
         def trabalho():
             try:
                 man = updater.verificar(VERSAO)
@@ -223,6 +291,7 @@ class App(ctk.CTk):
         self._atualiza_status()
 
     def mostrar(self, k):
+        self.pagina_atual = k
         for nome, pg in self.paginas.items():
             pg.grid_forget()
         self.paginas[k].grid(row=0, column=0, sticky="nsew")
@@ -932,6 +1001,10 @@ class App(ctk.CTk):
 
     def _fim(self, res):
         self.rodando = False
+        import time
+        self._ultimo_uso = time.time() + 120     # dá tempo de ler o resultado antes de atualizar
+        if self._upd_pendente:
+            self.after(3000, self._tentar_aplicar)
         self.bt_iniciar.configure(state="normal")
         self.bt_pausa.configure(state="disabled", text="⏸ Pausar (F9)")
         self.bt_parar.configure(state="disabled")
@@ -980,15 +1053,22 @@ class App(ctk.CTk):
                 elif tipo == "fim":
                     self._fim(val)
                 elif tipo == "upd_ok":
+                    self._verificando = False
                     ver, notas, arqs = val
-                    if arqs and not self.rodando and messagebox.askyesno(
-                            APP_NOME, f"O robô foi atualizado para a versão {ver}.\n\n{notas}\n\n"
-                                      f"Reiniciar agora para usar a versão nova?"):
-                        self._reiniciar()
-                elif tipo == "upd_nada" and val:
-                    messagebox.showinfo(APP_NOME, f"Você já está na versão mais nova ({VERSAO}).")
-                elif tipo == "upd_erro" and val[0]:
-                    messagebox.showwarning(APP_NOME, f"Não consegui verificar atualizações agora.\n\n{val[1]}")
+                    if arqs:
+                        self._upd_pendente = (ver, notas)
+                        if self.rodando:
+                            self._toast(f"Versão {ver} baixada. Entra sozinha quando esta execução terminar.",
+                                        cor=ACCENT)
+                        self._tentar_aplicar()
+                elif tipo == "upd_nada":
+                    self._verificando = False
+                    if val:
+                        messagebox.showinfo(APP_NOME, f"Você já está na versão mais nova ({VERSAO}).")
+                elif tipo == "upd_erro":
+                    self._verificando = False
+                    if val[0]:
+                        messagebox.showwarning(APP_NOME, f"Não consegui verificar atualizações agora.\n\n{val[1]}")
         except queue.Empty:
             pass
         self._teclas_globais()
@@ -1231,7 +1311,7 @@ class App(ctk.CTk):
                      "confirmar_avisos": "Confirmar (Enter) janelas de aviso do PcPonto",
                      "parar_no_erro": "Parar tudo no primeiro erro",
                      "fechar_janelas_no_erro": "Fechar janelas abertas após um erro",
-                     "atualizar_auto": "Atualizar o robô automaticamente ao abrir",
+                     "atualizar_auto": "Atualizar o robô sozinho (procura a cada 3 minutos)",
                      "funcionario_duplo_clique": "Funcionários: abrir a edição com dois cliques na lista"}
         g = secao("Opções")
         self.cfg_switch = {}

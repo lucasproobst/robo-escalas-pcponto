@@ -1,8 +1,8 @@
 {
-  "versao": "1.4.0",
-  "notas": "Funcionários: botão 'Criar a partir dos horários' e busca pelo NOME na lista do PcPonto (descobre o código sozinho). Não termina mais 'sem erros' quando não há nada para fazer: explica o motivo.",
+  "versao": "1.5.0",
+  "notas": "Atualização sozinha: o robô procura versão nova a cada 3 minutos e se reabre na mesma tela quando você não está usando.",
   "arquivos": {
-    "app.py": "44e681e533dd174e77103bcdc19e600e4b1c7007aa4aaf0d92db64035fae5408",
+    "app.py": "3f54d074b4ddeac87e46e9c95188fbca18d5900e3d1323b638ef844418511c1c",
     "model.py": "d1a59cee028e307545a383feab8dcfbb8792cf0874206beb4a36a499e0e478bc",
     "config.py": "3920ee5f172a5951f1e7c5404e71a042e51f57d22ac2dad199cd85842834425f",
     "driver.py": "653216c94e22b506006a8ea30d55289a11b4cc6f0e19e487458ed076cfbad984",
