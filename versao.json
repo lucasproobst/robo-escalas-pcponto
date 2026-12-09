@@ -1,12 +1,12 @@
 {
-  "versao": "1.2.0",
-  "notas": "Funcionários: o robô agora acha o funcionário na lista e dá DOIS cliques para abrir a tela de edição. Calibre a tela 'Funcionários – lista/pesquisa'.",
+  "versao": "1.3.0",
+  "notas": "Recomeça do zero (todos os horários voltam para 'a cadastrar'). Fecha janelas que ficaram abertas sem salvar lixo, reabre a tela se ela fechar no meio e continua. Botão 'Zerar códigos'.",
   "arquivos": {
-    "app.py": "eaa50fba5e6109d115755655a1e9e466dd14be4c9c07a4c25c145652176a6333",
+    "app.py": "df72925177ab4f63ac3bfadea2bc8b93b58d53769b9a62594a156298fdf94bc3",
     "model.py": "b79905a908f2bd89ef473a12be1e6f48e3cf03bcfecef1cb242650a40836ac4e",
     "config.py": "3920ee5f172a5951f1e7c5404e71a042e51f57d22ac2dad199cd85842834425f",
-    "driver.py": "4258ff34d9dab974448e7e791001259859e80746fafe227358f67c825d62af90",
-    "runner.py": "381f1ae1228094b5ef6456d67e9acf0b9613f3fdf250d7518082583ef371651c",
+    "driver.py": "65f7b6015e605e0f15d6cd5e3c5ea7df70837aaa94a7b68319258a3a1c7ec275",
+    "runner.py": "24228fcb0d1594c4127b775e56b77ae6890dbfb343d88aa2e4dbd5f36eb5ace7",
     "updater.py": "3f2bc37c45ae687b06f8932ef40dcf146c975dedded2c6121c80c021a8c1cae9"
   }
 }

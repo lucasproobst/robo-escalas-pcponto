@@ -90,6 +90,26 @@ class Runner:
         return next((o for o in self.job.planos if o is not p and o.cod_horario_dia
                      and (o.e1, o.s1, o.e2, o.s2) == (p.e1, p.s1, p.e2, p.s2)), None)
 
+    def _tentar(self, nome, fn, *args):
+        """Se a tela fechar ou se perder no meio, abre de novo e refaz aquele cadastro (até 3 vezes)."""
+        for n in range(1, 4):
+            try:
+                return fn(*args)
+            except Parado:
+                raise
+            except Exception as e:
+                if n == 3:
+                    raise
+                self.log(f"  ↻ {nome}: {e} — abrindo de novo e repetindo ({n + 1}/3)")
+                self.d.print_tela("repeticao")
+                try:
+                    self.d.fechar_tudo()
+                except Exception:
+                    pass
+                for _ in range(20):
+                    self.ctl.checkpoint()
+                    __import__("time").sleep(0.1)
+
     def garantir_plano(self, p):
         quem = f" — {p.funcionarios_txt}" if p.funcionarios_txt else ""
         self.log(f"══ Horário {p.faixa()} ({fmt_min(p.minutos_dia())}/dia){quem}")
@@ -101,7 +121,7 @@ class Runner:
                     self.log(f"  = mesmo horário já cadastrado (código {p.cod_horario_dia})")
                 else:
                     self.passo(f"Cadastrar horário por dia {p.faixa()}")
-                    p.cod_horario_dia = self.d.criar_horario_dia(p.e1, p.s1, p.e2, p.s2)
+                    p.cod_horario_dia = self._tentar("horário por dia", self.d.criar_horario_dia, p.e1, p.s1, p.e2, p.s2)
                     self.log(f"  ✔ horário por dia cadastrado: código {p.cod_horario_dia}")
                 self.salvar()
             elif p.cod_horario_dia:
@@ -114,12 +134,12 @@ class Runner:
                 if not p.cod_escala:
                     cods = p.codigos_escala(p.cod_horario_dia)
                     self.passo(f"Criar escala semanal {cods} (Dom→Sáb)")
-                    p.cod_escala = self.d.criar_escala(cods)
+                    p.cod_escala = self._tentar("escala", self.d.criar_escala, cods)
                     self.log(f"  ✔ escala criada: código {p.cod_escala}")
                     self.salvar()
                 if not p.cod_quadro:
                     self.passo(f"Copiar quadro {p.quadro_base} e ligar à escala {p.cod_escala}")
-                    p.cod_quadro = self.d.criar_quadro(p.quadro_base, p.cod_escala, p.nome)
+                    p.cod_quadro = self._tentar("quadro", self.d.criar_quadro, p.quadro_base, p.cod_escala, p.nome)
                     self.log(f"  ✔ quadro de horário criado: código {p.cod_quadro}")
                     self.salvar()
             elif self.etapas & FUNC and not p.cod_quadro:
@@ -149,7 +169,7 @@ class Runner:
                 self.salvar()
             if "gerar" in self.etapas and "gerar" not in f.etapa_ok:
                 self.passo(f"Funcionário {f.codigo}: gerar escala {self.job.periodo}")
-                self.d.gerar_escala(f.codigo, self.job.periodo)
+                self._tentar("gerar escala", self.d.gerar_escala, f.codigo, self.job.periodo)
                 f.etapa_ok.append("gerar")
                 self.salvar()
             if "manutencao" in self.etapas and "manutencao" not in f.etapa_ok:

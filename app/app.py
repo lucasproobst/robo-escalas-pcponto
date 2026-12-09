@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.2.0"
+VERSAO = "1.3.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -112,6 +112,14 @@ class App(ctk.CTk):
         self.cfg = Config()
         self.job = Job.load()
         self._dados_iniciais()
+        if not self.cfg.data["opcoes"].get("reset_1_3"):     # pedido: recomeçar do zero (uma vez)
+            for p in self.job.planos:
+                p.cod_horario_dia = p.cod_escala = p.cod_quadro = None
+            for f in self.job.funcionarios:
+                f.status, f.msg, f.etapa_ok = "pendente", "", []
+            self.cfg.data["opcoes"]["reset_1_3"] = True
+            self.cfg.save()
+            self.job.save()
         self.fila: queue.Queue = queue.Queue()
         self.controle: drv.Controle | None = None
         self.rodando = False
@@ -265,6 +273,8 @@ class App(ctk.CTk):
             side="left")
         ctk.CTkButton(topo, text="📥 Importar lista", width=120, fg_color=CARD2, hover_color="#2A3042",
                       command=self._importar).pack(side="right")
+        ctk.CTkButton(topo, text="↺ Zerar códigos", width=120, fg_color="#3A1F25", hover_color="#5A2A33",
+                      command=self._zerar_codigos).pack(side="right", padx=8)
         fr, self.tv_planos = tabela(esq, [("faixa", "Horário", 175), ("dia", "Por dia", 60),
                                           ("quem", "Funcionários", 230), ("cod", "Código no PcPonto", 120)])
         fr.pack(fill="both", expand=True, padx=14, pady=(0, 14))
@@ -332,6 +342,20 @@ class App(ctk.CTk):
         self._novo_plano()
         self._lista_planos()
         return pg
+
+    def _zerar_codigos(self):
+        sel = set(self.tv_planos.selection())
+        alvo = [p for p in self.job.planos if not sel or p.id in sel]
+        if not alvo or not messagebox.askyesno(
+                APP_NOME, f"Zerar os códigos de {len(alvo)} horário(s)?\n\nO robô vai esquecer o que já "
+                          f"cadastrou e cadastrar de novo no PcPonto, como se fosse a primeira vez.\n"
+                          f"(Se o horário ainda existir no PcPonto, ele fica duplicado.)"):
+            return
+        for p in alvo:
+            p.cod_horario_dia = p.cod_escala = p.cod_quadro = None
+        self.salvar_job()
+        self._lista_planos()
+        self._novo_plano()
 
     def _mostra_avancado(self):
         if self.p_av_var.get():

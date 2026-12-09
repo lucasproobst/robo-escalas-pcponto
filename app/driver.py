@@ -190,7 +190,8 @@ if IS_WIN:
     def textos_filhos(h) -> str:
         return "\n".join(t for t in (texto_hwnd(c) for c in filhos(h)[:400]) if t)
 
-    def bate(h, janela: str, classes: dict | None = None) -> bool:
+    def bate(h, janela: str, classes: dict | None = None, forte: bool = False) -> bool:
+        """forte=True: só título ou textos da tela (a classe pode ser comum a várias telas)."""
         if classe(h) in POPUPS:
             return False
         j, tit = JANELAS[janela], titulo(h)
@@ -198,7 +199,8 @@ if IS_WIN:
             return True
         if janela == "principal":
             return False
-        if classes and classes.get(janela) and classe(h) == classes[janela]:
+        cl = (classes or {}).get(janela)
+        if not forte and cl and classe(h) == cl and list((classes or {}).values()).count(cl) == 1:
             return True
         if j.get("assinatura"):
             txt = textos_filhos(h)
@@ -207,16 +209,20 @@ if IS_WIN:
                 return True
         return False
 
-    def procurar(janela: str, excluir_pid: int, pid: int | None = None, classes: dict | None = None):
+    def procurar(janela: str, excluir_pid: int, pid: int | None = None, classes: dict | None = None,
+                 forte: bool = False):
         """Acha a janela pelo título, pela classe aprendida na calibração ou pelos textos dela
         (algumas telas do PcPonto não têm título)."""
         if janela == "principal":
             return principal_pcponto(excluir_pid) if pid is None else next(
                 (h for h in janelas_topo() if pid_de(h) == pid and bate(h, "principal")), None)
         for h in candidatos(excluir_pid, pid):
-            if bate(h, janela, classes):
+            if bate(h, janela, classes, forte):
                 return h
         return None
+
+    def janela_em_foco() -> int:
+        return user32.GetForegroundWindow()
 
     def janela_sob_cursor(x: int, y: int, principal: int | None) -> int | None:
         """A tela (diálogo) que está debaixo do mouse."""
@@ -321,16 +327,23 @@ class Driver:
     def xy(self, chave: str) -> tuple[int, int]:
         janela = PONTOS[chave][0]
         h = self.atual.get(janela)
-        if not h or not user32.IsWindow(h):
-            h = self.achar(janela)
+        if h and not (user32.IsWindow(h) and user32.IsWindowVisible(h)):
+            self.atual.pop(janela, None)
+            raise ErroBot(f"A tela '{JANELAS[janela]['nome']}' fechou no meio do cadastro.")
+        if not h:
+            h = self.achar(janela, timeout=3)
         return self.cfg.resolver(chave, ret(h))
 
     def clicar(self, chave: str, duplo=False):
         self.ctl.checkpoint()
         janela = PONTOS[chave][0]
-        h = self.atual.get(janela) or self.achar(janela)
+        h = self.atual.get(janela) or self.achar(janela, timeout=3)
+        if not (user32.IsWindow(h) and user32.IsWindowVisible(h)):
+            self.atual.pop(janela, None)
+            raise ErroBot(f"A tela '{JANELAS[janela]['nome']}' fechou no meio do cadastro.")
         self.foco(h)
         x, y = self.xy(chave)
+        self.log(f"    · {PONTOS[chave][1]}")
         if duplo:
             self._mouse.double_click(coords=(x, y))
         else:
@@ -423,12 +436,58 @@ class Driver:
         return vistos
 
     # ------------------------------------------------------------- janelas
+    SAIR = {"horario_dia": "hd_sair", "escala": "es_sair", "quadro": "qh_sair", "funcionario": "fu_sair",
+            "gerar": "ge_sair", "manutencao": "mc_sair"}
+
+    def _popups(self) -> list[int]:
+        return [h for h in janelas_topo() if pid_de(h) == self.pid and classe(h) in POPUPS]
+
+    def _descartar_popup(self) -> bool:
+        """Responde 'Não' a uma pergunta tipo 'Deseja salvar as alterações?'."""
+        pops = self._popups()
+        if not pops:
+            return False
+        self.log(f"  havia alterações não salvas ('{titulo(pops[0])}') – respondi Não")
+        self.foco(pops[0])
+        self.teclas("n")
+        self.espera(0.5)
+        if self._popups():
+            self.teclas("{ENTER}")
+            self.espera(0.5)
+        return True
+
+    def fechar_descartando(self, janela: str, h: int):
+        """Fecha uma tela que ficou aberta (de uma execução interrompida) sem salvar nada."""
+        self.log(f"  '{JANELAS[janela]['nome']}' tinha ficado aberta – fechando para começar limpo")
+        self.atual[janela] = h
+        self.foco(h)
+        botao = self.SAIR.get(janela)
+        if botao:
+            self.clicar(botao)
+        else:
+            self.teclas(self.cfg.k("fechar_janela"))
+        fim = time.time() + 6
+        while time.time() < fim and user32.IsWindow(h) and user32.IsWindowVisible(h):
+            if not self._descartar_popup():
+                self.espera(0.3)
+        if user32.IsWindow(h) and user32.IsWindowVisible(h):
+            user32.PostMessageW(h, WM_CLOSE, 0, 0)
+            self.espera(1.0)
+            self._descartar_popup()
+        if user32.IsWindow(h) and user32.IsWindowVisible(h):
+            raise ErroBot(f"Não consegui fechar a tela '{JANELAS[janela]['nome']}'. Feche-a no PcPonto "
+                          f"e rode de novo.")
+        self.atual.pop(janela, None)
+
     def abrir(self, janela: str) -> int:
-        if self.achar(janela, timeout=0, obrigatorio=False):
-            self.log(f"  '{JANELAS[janela]['nome']}' já estava aberta")
-            h = self.atual[janela]
-            self.foco(h)
-            return h
+        aberta = procurar(janela, self.meu_pid, self.pid, self.cfg.data.get("classes"), forte=True)
+        if aberta:
+            if janela == "funcionario_busca":
+                self.log(f"  '{JANELAS[janela]['nome']}' já estava aberta")
+                self.atual[janela] = aberta
+                self.foco(aberta)
+                return aberta
+            self.fechar_descartando(janela, aberta)
         principal = self.achar("principal")
         menu, item, _ = MENUS[janela]
         idx = int(self.cfg.data["menus"].get(janela, MENUS[janela][2]))
@@ -493,11 +552,15 @@ class Driver:
         """Espera a tela abrir: reconhece pelo título/classe/textos ou por ser a janela nova que surgiu."""
         fim = time.time() + timeout
         while True:
-            h = procurar(janela, self.meu_pid, self.pid, self.cfg.data.get("classes"))
+            novas = [w for w in candidatos(self.meu_pid, self.pid)
+                     if w not in antes and w != principal and classe(w) not in POPUPS]
+            h = novas[0] if novas else None
             if not h:
-                novas = [w for w in candidatos(self.meu_pid, self.pid)
-                         if w not in antes and w != principal and classe(w) not in POPUPS]
-                h = novas[0] if novas else None
+                f = janela_em_foco()
+                if f and f != principal and pid_de(f) == self.pid and classe(f) not in POPUPS:
+                    h = f
+            if not h:
+                h = procurar(janela, self.meu_pid, self.pid, self.cfg.data.get("classes"), forte=True)
             if h:
                 self.atual[janela] = h
                 cl = classe(h)
@@ -552,6 +615,8 @@ class Driver:
         """Passo 1: Cadastros -> Horários por dia -> Novo."""
         self.abrir("horario_dia")
         self.clicar("hd_novo")
+        if self._descartar_popup():
+            self.clicar("hd_novo")
         for chave, val in (("hd_h1", e1), ("hd_h2", s1), ("hd_h3", e2), ("hd_h4", s2)):
             if val:
                 self.preencher(chave, val)
@@ -570,6 +635,8 @@ class Driver:
         """Passos 7-9: Cadastro de escalas -> Novo -> Inserir semana -> horários por dia -> lâmpada."""
         self.abrir("escala")
         self.clicar("es_novo")
+        if self._descartar_popup():
+            self.clicar("es_novo")
         self.clicar("es_inserir_semana")
         self.espera(0.5)
         self.clicar("es_linha1_horario")
@@ -625,6 +692,9 @@ class Driver:
         """Menu Cadastros > Funcionários. Se abrir uma lista, acha o funcionário e dá dois cliques
         para abrir a tela de edição (como se faz à mão)."""
         classes = self.cfg.data.get("classes")
+        velha = procurar("funcionario", self.meu_pid, self.pid, classes, forte=True)
+        if velha:
+            self.fechar_descartando("funcionario", velha)
         hb = self.abrir("funcionario_busca")
         if bate(hb, "funcionario", classes) or not self.cfg.o("funcionario_duplo_clique"):
             self.atual["funcionario"] = hb
@@ -646,11 +716,12 @@ class Driver:
                 self.teclas("{ENTER}")
             fim = time.time() + 6
             while time.time() < fim:
-                h = procurar("funcionario", self.meu_pid, self.pid, classes)
+                novas = [w for w in candidatos(self.meu_pid, self.pid)
+                         if w not in antes and w != hb and classe(w) not in POPUPS]
+                h = novas[0] if novas else None
                 if not h:
-                    novas = [w for w in candidatos(self.meu_pid, self.pid)
-                             if w not in antes and w != hb and classe(w) not in POPUPS]
-                    h = novas[0] if novas else None
+                    h = procurar("funcionario", self.meu_pid, self.pid, classes, forte=True)
+                    h = h if h != hb else None
                 if h:
                     self.atual["funcionario"] = h
                     if not titulo(h) and h != hb:
