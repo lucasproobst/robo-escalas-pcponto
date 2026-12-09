@@ -33,9 +33,26 @@ def _baixar(url: str, timeout=12) -> bytes:
         return r.read()
 
 
+def _base_atual() -> str:
+    """Endereço fixo do último commit (não fica em cache velho como o 'main' do raw.githubusercontent)."""
+    try:
+        ctx = ssl.create_default_context()
+        req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/commits/main",
+                                     headers={"User-Agent": "RoboEscalas", "Accept": "application/vnd.github.sha"})
+        with urllib.request.urlopen(req, timeout=8, context=ctx) as r:
+            sha = r.read().decode().strip()
+        if len(sha) == 40:
+            return f"https://raw.githubusercontent.com/{REPO}/{sha}/"
+    except Exception:
+        pass
+    return URL_BASE
+
+
 def verificar(versao_atual: str) -> dict | None:
     """Retorna o manifesto se houver versão mais nova; None se não houver (ou se estiver offline)."""
-    man = json.loads(_baixar(URL_BASE + "versao.json", timeout=8).decode("utf-8"))
+    base = _base_atual()
+    man = json.loads(_baixar(base + "versao.json", timeout=8).decode("utf-8"))
+    man["_base"] = base
     if _v(man.get("versao", "0")) > _v(versao_atual):
         return man
     return None
@@ -47,7 +64,7 @@ def aplicar(man: dict, pasta_app: Path) -> list[str]:
     for nome, sha in man.get("arquivos", {}).items():
         if nome not in PERMITIDOS:
             continue
-        dados = _baixar(URL_BASE + "app/" + nome)
+        dados = _baixar(man.get("_base", URL_BASE) + "app/" + nome)
         if hashlib.sha256(dados).hexdigest() != sha:
             raise RuntimeError(f"Arquivo {nome} chegou corrompido; atualização cancelada.")
         novos[nome] = dados
