@@ -688,7 +688,7 @@ class Driver:
         self.fechar("quadro", "qh_sair")
         return novo
 
-    def abrir_funcionario(self, cod_func: int) -> int:
+    def abrir_funcionario(self, cod_func: int, nome: str = "") -> int:
         """Menu Cadastros > Funcionários. Se abrir uma lista, acha o funcionário e dá dois cliques
         para abrir a tela de edição (como se faz à mão)."""
         classes = self.cfg.data.get("classes")
@@ -696,13 +696,18 @@ class Driver:
         if velha:
             self.fechar_descartando("funcionario", velha)
         hb = self.abrir("funcionario_busca")
+        busca = str(cod_func) if cod_func else nome
+        if not busca:
+            raise ErroBot("Funcionário sem código e sem nome.")
         if bate(hb, "funcionario", classes) or not self.cfg.o("funcionario_duplo_clique"):
+            if not cod_func:
+                raise ErroBot(f"Para '{nome}' preciso do código: esta tela só abre pelo código.")
             self.atual["funcionario"] = hb
             self.preencher("fu_codigo", cod_func, self.cfg.k("carregar_codigo"))
             self.espera(0.8)
             self.avisos()
             return hb
-        self.preencher("fb_codigo", cod_func, self.cfg.k("carregar_codigo"))
+        self.preencher("fb_codigo", busca, self.cfg.k("carregar_codigo"))
         self.espera(1.0)
         self.avisos()
         for tentativa in ("dois cliques", "Enter"):
@@ -727,7 +732,7 @@ class Driver:
                     if not titulo(h) and h != hb:
                         self.cfg.data.setdefault("classes", {})["funcionario"] = classe(h)
                         self.cfg.save()
-                    self.log(f"  edição do funcionário {cod_func} aberta ({tentativa})")
+                    self.log(f"  edição do funcionário {busca} aberta ({tentativa})")
                     self.espera(self.cfg.t("abrir_janela"))
                     self.foco(h)
                     return h
@@ -739,12 +744,17 @@ class Driver:
 
     def trocar_quadro_funcionario(self, cod_func: int, quadro_novo: int,
                                   quadro_antigo: int | None,
-                                  periodo_antigo: tuple[str, str] | None) -> int:
-        """Passos 11-15. Retorna o código do quadro antigo."""
-        self.abrir_funcionario(cod_func)
+                                  periodo_antigo: tuple[str, str] | None, nome: str = "") -> tuple[int, int]:
+        """Passos 11-15. Retorna (quadro antigo, código do funcionário)."""
+        self.abrir_funcionario(cod_func, nome)
         lido = self.ler_int("fu_codigo")
-        if lido is not None and lido != cod_func:
+        if cod_func and lido is not None and lido != cod_func:
             raise ErroBot(f"Funcionário {cod_func} não abriu (o campo mostra {lido}).")
+        if not cod_func:
+            if not lido:
+                raise ErroBot(f"Abri a edição de '{nome}' mas não consegui ler o código dele.")
+            self.log(f"  '{nome}' é o código {lido} no PcPonto")
+            cod_func = lido
         self.clicar("fu_aba_principal")
         atual = self.ler_int("fu_horario")
         antigo = quadro_antigo if quadro_antigo else atual
@@ -775,7 +785,7 @@ class Driver:
             self.teclas(prox)
         self.salvar("fu_salvar")                                     # passo 15
         self.fechar("funcionario", "fu_sair")
-        return antigo
+        return antigo, cod_func
 
     def gerar_escala(self, cod_func: int, periodo: str):
         """Passo 16: Ponto -> Gerar escalas (somente este funcionário)."""
@@ -866,12 +876,16 @@ class DriverSimulado:
         self.log(f"  [sim] Quadro {base} > copiar > limpa Fixa > Variável: escala {cod_escala} > Salvar")
         return self._n["qh"]
 
-    def trocar_quadro_funcionario(self, cod_func, quadro_novo, quadro_antigo, periodo_antigo):
+    def trocar_quadro_funcionario(self, cod_func, quadro_novo, quadro_antigo, periodo_antigo, nome=""):
         self._p()
         antigo = quadro_antigo or 1
+        if not cod_func:
+            self._n["func"] = self._n.get("func", 100) + 1
+            self.log(f"  [sim] pesquisa '{nome}' na lista > 2 cliques > código {self._n['func']}")
+            cod_func = self._n["func"]
         extra = f" + aba Horários {periodo_antigo[0]}–{periodo_antigo[1]} = quadro {antigo}" if periodo_antigo else ""
         self.log(f"  [sim] Funcionário {cod_func}: quadro {antigo} -> {quadro_novo}{extra} > Salvar")
-        return antigo
+        return antigo, cod_func
 
     def gerar_escala(self, cod_func, periodo):
         self._p()

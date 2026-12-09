@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.3.0"
+VERSAO = "1.4.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -506,7 +506,7 @@ class App(ctk.CTk):
         dir_.grid(row=0, column=1, sticky="nsew")
         ctk.CTkLabel(dir_, text="Adicionar / editar", font=ctk.CTkFont(size=15, weight="bold"),
                      anchor="w").pack(fill="x", padx=10, pady=(8, 8))
-        f, self.f_cods = campo(dir_, "Código(s) do funcionário no PcPonto", 300, "Ex.: 1, 4, 10-25")
+        f, self.f_cods = campo(dir_, "Código(s) no PcPonto (vazio = pesquisa pelo nome)", 300, "Ex.: 1, 4, 10-25")
         f.pack(fill="x", padx=10, pady=4)
         f, self.f_nome = campo(dir_, "Nome (opcional, só para você se achar)", 300)
         f.pack(fill="x", padx=10, pady=4)
@@ -530,6 +530,9 @@ class App(ctk.CTk):
                      justify="left", anchor="w", font=ctk.CTkFont(size=11)).pack(fill="x", padx=10)
         bt = ctk.CTkFrame(dir_, fg_color="transparent")
         bt.pack(fill="x", padx=10, pady=(14, 10))
+        ctk.CTkButton(dir_, text="👥 Criar a partir dos horários (usa os nomes da tela Horários)",
+                      fg_color=OK, hover_color="#16A34A", command=self._funcs_dos_horarios).pack(
+            fill="x", padx=10, pady=(0, 6))
         ctk.CTkButton(bt, text="＋ Adicionar à lista", command=self._add_funcs).pack(side="left")
         ctk.CTkButton(bt, text="Salvar selecionado", fg_color=CARD2, hover_color="#2A3042",
                       command=self._salva_func_sel).pack(side="left", padx=8)
@@ -556,7 +559,7 @@ class App(ctk.CTk):
         for i, f in enumerate(self.job.funcionarios):
             p = self.job.plano(f.plano_id)
             tv.insert("", "end", iid=str(i), tags=(f.status,),
-                      values=(f.codigo, f.nome, p.nome if p else "?", f.quadro_antigo or "auto",
+                      values=(f.codigo or "—", f.nome, p.faixa() if p else "?", f.quadro_antigo or "auto",
                               f.inicio_cartao, f.inicio_vigencia or f.inicio_cartao, f.status,
                               f.msg or (f"ajustes: {f.ajustes}" if f.ajustes else "")))
         self._atualiza_status()
@@ -580,10 +583,17 @@ class App(ctk.CTk):
         try:
             base = self._form_func_base()
             cods = parse_codigos(self.f_cods.get())
-            if not cods:
-                raise ValueError("Informe ao menos um código de funcionário.")
+            if not cods and not base.nome:
+                raise ValueError("Informe o código ou o nome do funcionário.")
         except Exception as e:
             messagebox.showerror(APP_NOME, str(e))
+            return
+        if not cods:   # só o nome: o robô pesquisa pelo nome na lista do PcPonto
+            self.job.funcionarios = [f for f in self.job.funcionarios
+                                     if f.codigo or f.nome.lower() != base.nome.lower()]
+            self.job.funcionarios.append(base)
+            self.salvar_job()
+            self._lista_funcs()
             return
         existentes = {f.codigo for f in self.job.funcionarios}
         repetidos = [c for c in cods if c in existentes]
@@ -598,6 +608,32 @@ class App(ctk.CTk):
                                                      inicio_vigencia=base.inicio_vigencia, ajustes=base.ajustes))
         self.salvar_job()
         self._lista_funcs()
+
+    def _funcs_dos_horarios(self):
+        ini, vig = self.f_ini.get().strip(), self.f_vig.get().strip()
+        try:
+            parse_data(ini)
+            parse_data(vig or ini)
+        except Exception:
+            messagebox.showerror(APP_NOME, "Preencha '1º dia do cartão' e 'Horário novo a partir de' "
+                                           "(valem para todos os funcionários criados).")
+            return
+        existentes = {f.nome.strip().lower() for f in self.job.funcionarios}
+        novos = 0
+        for p in self.job.planos:
+            for nome in [n.strip() for n in p.funcionarios_txt.split(",") if n.strip()]:
+                if nome.lower() in existentes:
+                    continue
+                self.job.funcionarios.append(Funcionario(codigo=0, nome=nome, plano_id=p.id, inicio_cartao=ini,
+                                                         inicio_vigencia=vig or ini,
+                                                         quadro_antigo=int_ou_none(self.f_antigo.get())))
+                existentes.add(nome.lower())
+                novos += 1
+        self.salvar_job()
+        self._lista_funcs()
+        messagebox.showinfo(APP_NOME, f"{novos} funcionário(s) criados a partir dos horários.\n\n"
+                                      f"Sem código: o robô pesquisa pelo NOME na lista de funcionários do "
+                                      f"PcPonto e anota o código que encontrar.")
 
     def _carrega_func(self):
         sel = self.tv_funcs.selection()
@@ -907,6 +943,7 @@ class App(ctk.CTk):
         self._lista_planos()
         self._resumo_execucao()
         msg = {"ok": "Concluído sem erros ✅", "parado": "Execução parada.",
+               "nada": "Nada foi feito — veja o motivo no quadro Andamento.",
                "erro": "Terminou com erro(s). Veja o log e a coluna Observação."}.get(res, res)
         self.log(f"=== {msg} ===")
         self.ex_prog_lbl.configure(text=msg)

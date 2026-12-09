@@ -36,23 +36,29 @@ class Runner:
     # --------------------------------------------------------------
     def run(self) -> str:
         com_func = bool(self.etapas & FUNC)
+        if com_func and not self.job.funcionarios:
+            self.log("⛔ A lista de Funcionários está vazia. Vá na tela Funcionários e use "
+                     "'Criar a partir dos horários' (ou adicione os códigos).")
+            return "nada"
         pend = [f for f in self.job.funcionarios if f.status != "ok"] if com_func else []
-        if com_func:
-            ids = []
-            for f in pend:
-                if f.plano_id not in ids:
-                    ids.append(f.plano_id)
-            planos = [self.job.plano(i) for i in ids if self.job.plano(i)]
-        else:
-            planos = list(self.job.planos)
+        ids = [p.id for p in self.job.planos] if self.etapas & {"horario_dia", "escala"} else []
+        for f in pend:
+            if f.plano_id not in ids:
+                ids.append(f.plano_id)
+        planos = [self.job.plano(i) for i in ids if self.job.plano(i)]
+        usados = {f.plano_id for f in pend}
         total = len(planos) + len(pend)
+        if not total:
+            self.log("Nada para fazer: os horários já têm código e não há funcionários pendentes. "
+                     "Use '↺ Zerar códigos' ou 'Zerar status' para refazer.")
+            return "nada"
         feito = 0
         try:
             self.d.conectar()
             for p in planos:
                 self.progresso(feito, total, f"Horário {p.faixa()}")
                 try:
-                    self.garantir_plano(p)
+                    self.garantir_plano(p, p.id in usados)
                 except ErroBot:
                     self.erros += 1
                     if self.cfg.o("parar_no_erro"):
@@ -62,11 +68,14 @@ class Runner:
                 feito += 1
             for f in pend:
                 p = self.job.plano(f.plano_id)
-                self.progresso(feito, total, f"Funcionário {f.codigo}")
+                self.progresso(feito, total, f"Funcionário {f.codigo or f.nome}")
                 if p.cod_quadro:
                     self.processar(f, p)
                 else:
-                    f.status, f.msg = "erro", "O horário não tem quadro criado."
+                    f.status, f.msg = "erro", "O horário não tem quadro de horário."
+                    self.log(f"✖ {f.nome or f.codigo}: o horário {p.faixa()} não tem QUADRO. O campo Horário do "
+                             f"funcionário recebe o código do quadro: marque 'Passos 3–10' (precisa das folgas) "
+                             f"ou informe o quadro existente na tela Horários (opções de escala e quadro).")
                     self.erros += 1
                 self.salvar()
                 feito += 1
@@ -110,7 +119,7 @@ class Runner:
                     self.ctl.checkpoint()
                     __import__("time").sleep(0.1)
 
-    def garantir_plano(self, p):
+    def garantir_plano(self, p, precisa_quadro: bool = True):
         quem = f" — {p.funcionarios_txt}" if p.funcionarios_txt else ""
         self.log(f"══ Horário {p.faixa()} ({fmt_min(p.minutos_dia())}/dia){quem}")
         try:
@@ -126,7 +135,9 @@ class Runner:
                 self.salvar()
             elif p.cod_horario_dia:
                 self.log(f"  já cadastrado antes (código {p.cod_horario_dia})")
-            if "escala" in self.etapas:
+            if "escala" in self.etapas and not p.dsr_dias and not p.cod_quadro and not precisa_quadro:
+                self.log("  sem folgas marcadas – pulei escala e quadro deste horário")
+            elif "escala" in self.etapas:
                 if not p.cod_horario_dia:
                     raise ErroBot("Cadastre o horário por dia primeiro (ou informe o código dele).")
                 if not p.dsr_dias:
@@ -142,7 +153,7 @@ class Runner:
                     p.cod_quadro = self._tentar("quadro", self.d.criar_quadro, p.quadro_base, p.cod_escala, p.nome)
                     self.log(f"  ✔ quadro de horário criado: código {p.cod_quadro}")
                     self.salvar()
-            elif self.etapas & FUNC and not p.cod_quadro:
+            elif self.etapas & FUNC and precisa_quadro and not p.cod_quadro:
                 raise ErroBot(f"O horário '{p.nome}' ainda não tem quadro. Marque a etapa de escala/quadro "
                               f"ou informe o código do quadro existente.")
         except Parado:
@@ -156,40 +167,45 @@ class Runner:
 
     def processar(self, f, p):
         nome = f" {f.nome}" if f.nome else ""
-        self.log(f"── Funcionário {f.codigo}{nome} → quadro {p.cod_quadro}")
+        self.log(f"── Funcionário {f.codigo or ''}{nome} → quadro {p.cod_quadro}")
         try:
             if "funcionario" in self.etapas and "funcionario" not in f.etapa_ok:
                 per = f.periodo_antigo()
-                self.passo(f"Funcionário {f.codigo}: trocar quadro para {p.cod_quadro}"
+                self.passo(f"Funcionário {f.codigo or f.nome}: trocar quadro para {p.cod_quadro}"
                            + (f" (antigo até {per[1]})" if per else ""))
-                antigo = self.d.trocar_quadro_funcionario(f.codigo, p.cod_quadro, f.quadro_antigo, per)
+                antigo, cod = self.d.trocar_quadro_funcionario(f.codigo, p.cod_quadro, f.quadro_antigo, per,
+                                                               f.nome)
+                f.codigo = cod or f.codigo
                 if not f.quadro_antigo:
                     f.quadro_antigo = antigo
                 f.etapa_ok.append("funcionario")
                 self.salvar()
+            if not f.codigo and self.etapas & {"gerar", "manutencao"}:
+                raise ErroBot(f"'{f.nome}' ainda não tem código: marque também os passos 11–15 "
+                              f"(o robô descobre o código pelo nome).")
             if "gerar" in self.etapas and "gerar" not in f.etapa_ok:
-                self.passo(f"Funcionário {f.codigo}: gerar escala {self.job.periodo}")
+                self.passo(f"Funcionário {f.codigo or f.nome}: gerar escala {self.job.periodo}")
                 self._tentar("gerar escala", self.d.gerar_escala, f.codigo, self.job.periodo)
                 f.etapa_ok.append("gerar")
                 self.salvar()
             if "manutencao" in self.etapas and "manutencao" not in f.etapa_ok:
                 dias, aj = f.dias_antigos(), f.ajustes_resolvidos()
                 if dias or aj:
-                    self.passo(f"Funcionário {f.codigo}: manutenção ({dias} dia(s) antigos"
+                    self.passo(f"Funcionário {f.codigo or f.nome}: manutenção ({dias} dia(s) antigos"
                                + (f", {len(aj)} ajuste(s)" if aj else "") + ")")
                     self.d.manutencao(f.codigo, self.job.periodo, dias, aj)
                 f.etapa_ok.append("manutencao")
             faltam = [e for e in ("funcionario", "gerar", "manutencao") if e not in f.etapa_ok]
             f.status = "ok" if not faltam else "parcial"
             f.msg = "" if not faltam else "Falta: " + ", ".join(faltam)
-            self.log(f"  ✔ funcionário {f.codigo}: {f.status}")
+            self.log(f"  ✔ funcionário {f.codigo} {f.nome}: {f.status}")
         except Parado:
             f.status, f.msg = "parcial", "Interrompido"
             raise
         except Exception as e:
             f.status, f.msg = "erro", str(e)[:200]
             self.erros += 1
-            self._falha(f"Funcionário {f.codigo}", e)
+            self._falha(f"Funcionário {f.codigo or f.nome}", e)
 
     def _falha(self, onde, e):
         self.log(f"  ✖ {onde}: {e}")

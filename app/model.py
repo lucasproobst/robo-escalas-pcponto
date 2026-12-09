@@ -273,8 +273,8 @@ class Job:
             except ValueError as e:
                 erros.append(f"Horário '{p.nome}': {e}")
         for f in (self.funcionarios if com_func else []):
-            if not f.codigo:
-                erros.append(f"Funcionário {f.nome or '?'}: falta o código do PcPonto.")
+            if not f.codigo and not f.nome.strip():
+                erros.append("Há um funcionário sem código e sem nome.")
             if not self.plano(f.plano_id):
                 erros.append(f"Funcionário {f.codigo}: horário não encontrado.")
             try:
