@@ -1,11 +1,11 @@
 {
-  "versao": "1.5.1",
-  "notas": "Segurança: o robô nunca mais fecha nem clica na janela principal do PcPonto; se confundir as telas, ele para e avisa.",
+  "versao": "1.6.0",
+  "notas": "Funcionários como você faz à mão: pesquisa na tela principal e dá dois cliques no funcionário. Confere o nome antes de alterar. Nunca fecha o PcPonto.",
   "arquivos": {
-    "app.py": "d2f646c2a034f682a588aed697d8334d01b6876023a1e1c514ed074f9fcda721",
+    "app.py": "748448378ad9e04e69fe31f7c092090dc9fec2165725ab05e02dcc4af19154c9",
     "model.py": "d1a59cee028e307545a383feab8dcfbb8792cf0874206beb4a36a499e0e478bc",
-    "config.py": "3920ee5f172a5951f1e7c5404e71a042e51f57d22ac2dad199cd85842834425f",
-    "driver.py": "6928e6ac8e2ccc87629646f2d4bae1fbc66d163283843585355a59d4811a0274",
+    "config.py": "2a19f4c5adcf0b32018debcb48327e8cbc935b73c61a6f2a8cd4c13186561bfd",
+    "driver.py": "bd3720d314f0b7513706f8863a16e24fa8f7a9eefce2a27098fc8969bdc1f13c",
     "runner.py": "5e5ebb2781ce9029851bf66620d9ce3cad1f09e593e55a5f01894cc114405e03",
     "updater.py": "3f2bc37c45ae687b06f8932ef40dcf146c975dedded2c6121c80c021a8c1cae9"
   }

@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.5.1"
+VERSAO = "1.6.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -856,9 +856,11 @@ class App(ctk.CTk):
         for e in ("funcionario", "gerar", "manutencao"):
             if e in etapas:
                 jan.add(e)
-        if "funcionario" in etapas:
+        if "funcionario" in etapas and self.cfg.o("funcionario_modo") != "principal":
             jan.add("funcionario_busca")
-        return [k for k, v in PONTOS.items() if v[0] in jan and not k.startswith("mi_")]
+        pr_func = {"pr_pesquisar", "pr_primeiro_func"}
+        return [k for k, v in PONTOS.items() if v[0] in jan and not k.startswith("mi_")
+                and (k not in pr_func or "funcionario" in etapas)]
 
     def _resumo_execucao(self):
         nec = self._pontos_necessarios()
@@ -1427,9 +1429,9 @@ AJUDA = """PRIMEIRA VEZ (uma vez só)
    Dica: deixe o PcPonto sempre do mesmo tamanho (de preferência maximizado) quando for usar o robô.
    Na janela "PcPonto (janela principal)" calibre também os ITENS dos menus: clique no menu
    (ex.: Cadastros) para abri-lo, pare o mouse sobre o item pedido e aperte F8.
-   Para trocar o horário do funcionário calibre duas telas: "Funcionários – lista/pesquisa" (o campo
-   onde digita o código e a linha do funcionário onde se dá os dois cliques) e "Cadastro de
-   funcionários (edição)" (a tela que abre depois dos dois cliques).
+   Para trocar o horário do funcionário: na janela principal calibre o campo "Pesquisar" e o 1º
+   funcionário da lista (onde se dá os dois cliques); depois calibre "Cadastro de funcionários
+   (edição)" com a tela de edição aberta. O robô confere o NOME antes de alterar.
 3. Rode primeiro em "Passo a passo" com 1 funcionário de teste e confira no PcPonto.
 
 NO DIA A DIA

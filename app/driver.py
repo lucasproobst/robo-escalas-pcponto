@@ -721,13 +721,69 @@ class Driver:
         self.fechar("quadro", "qh_sair")
         return novo
 
+    def _edicao_abriu(self, antes, excluir, timeout=6) -> int | None:
+        classes = self.cfg.data.get("classes")
+        fim = time.time() + timeout
+        while time.time() < fim:
+            novas = [w for w in candidatos(self.meu_pid, self.pid)
+                     if w not in antes and w not in excluir and classe(w) not in POPUPS and not eh_principal(w)]
+            h = novas[0] if novas else None
+            if not h:
+                h = procurar("funcionario", self.meu_pid, self.pid, classes, forte=True)
+                h = None if (h in excluir or (h and eh_principal(h))) else h
+            if h:
+                self.atual["funcionario"] = h
+                if not titulo(h):
+                    self.cfg.data.setdefault("classes", {})["funcionario"] = classe(h)
+                    self.cfg.save()
+                self.espera(self.cfg.t("abrir_janela"))
+                self.foco(h)
+                return h
+            self.espera(0.25)
+        return None
+
+    def abrir_funcionario_principal(self, busca: str) -> int:
+        """Como se faz à mão: pesquisa o funcionário na tela principal e dá dois cliques nele."""
+        principal = self.achar("principal")
+        self.atual["principal"] = principal
+        self.preencher("pr_pesquisar", busca, "{ENTER}")
+        self.espera(1.5)
+        self.avisos()
+        for tentativa in ("dois cliques", "botão direito > Cadastro", "Enter"):
+            antes = set(candidatos(self.meu_pid, self.pid))
+            self.foco(principal)
+            x, y = self.xy("pr_primeiro_func")
+            if tentativa == "dois cliques":
+                self.log("    · dois cliques no 1º funcionário da lista")
+                self._mouse.double_click(coords=(x, y))
+            elif tentativa == "Enter":
+                self._mouse.click(coords=(x, y))
+                self.teclas("{ENTER}")
+            else:
+                self._mouse.click(button="right", coords=(x, y))
+                self.espera(0.5)
+                self.teclas("{DOWN}{DOWN}{ENTER}")
+            h = self._edicao_abriu(antes, {principal})
+            if h:
+                self.log(f"  edição de '{busca}' aberta ({tentativa})")
+                return h
+            self.teclas("{ESC}")
+            self.log(f"  {tentativa} não abriu a edição")
+        self.print_tela("funcionario")
+        raise ErroBot(f"Não consegui abrir a edição de '{busca}'. Calibre na janela principal o campo "
+                      f"'Pesquisar' e o 1º funcionário da lista.")
+
     def abrir_funcionario(self, cod_func: int, nome: str = "") -> int:
-        """Menu Cadastros > Funcionários. Se abrir uma lista, acha o funcionário e dá dois cliques
-        para abrir a tela de edição (como se faz à mão)."""
+        """Abre a tela de edição do funcionário (pela tela principal ou pelo menu)."""
         classes = self.cfg.data.get("classes")
         velha = procurar("funcionario", self.meu_pid, self.pid, classes, forte=True)
         if velha:
             self.fechar_descartando("funcionario", velha)
+        if self.cfg.o("funcionario_modo") == "principal":
+            busca = nome or str(cod_func)
+            if not busca:
+                raise ErroBot("Funcionário sem código e sem nome.")
+            return self.abrir_funcionario_principal(busca)
         hb = self.abrir("funcionario_busca")
         busca = str(cod_func) if cod_func else nome
         if not busca:
@@ -784,6 +840,18 @@ class Driver:
                                   periodo_antigo: tuple[str, str] | None, nome: str = "") -> tuple[int, int]:
         """Passos 11-15. Retorna (quadro antigo, código do funcionário)."""
         self.abrir_funcionario(cod_func, nome)
+        if nome:
+            import unicodedata
+
+            def norm(t):
+                return "".join(ch for ch in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(ch) != "Mn")
+            lido_nome = self.ler("fu_nome")
+            if lido_nome and norm(nome.split()[0]) not in norm(lido_nome):
+                self.fechar_descartando("funcionario", self.atual["funcionario"])
+                raise ErroBot(f"Abriu '{lido_nome}' em vez de '{nome}'. Não alterei nada. Confira o nome "
+                              f"(ou informe o código) desse funcionário.")
+            if lido_nome:
+                self.log(f"  conferido: '{lido_nome}'")
         lido = self.ler_int("fu_codigo")
         if cod_func and lido is not None and lido != cod_func:
             raise ErroBot(f"Funcionário {cod_func} não abriu (o campo mostra {lido}).")

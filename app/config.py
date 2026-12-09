@@ -44,6 +44,9 @@ PONTOS = {
     "menu_ponto":         ("principal", "Menu 'Ponto' (barra de menus)", 0.216, 0.051),
     # Itens dentro dos menus (opcional, mas resolve qualquer menu): abra o menu clicando,
     # pare o mouse sobre o item e aperte F8
+    # Lista de funcionários da tela principal (onde se dá 2 cliques no funcionário)
+    "pr_pesquisar":       ("principal", "Campo 'Pesquisar' (embaixo dos Filtros, à esquerda)", 0.061, 0.521),
+    "pr_primeiro_func":   ("principal", "1º funcionário da lista (área branca da tela principal)", 0.218, 0.137),
     "mi_funcionario":     ("principal", "Item 'Funcionários' (dentro do menu Cadastros aberto)", 0.13, 0.42),
     "mi_quadro":          ("principal", "Item 'Quadro de horários' (dentro do menu Cadastros aberto)", 0.13, 0.45),
     "mi_horario_dia":     ("principal", "Item 'Horários por dia' (dentro do menu Cadastros aberto)", 0.13, 0.48),
@@ -86,6 +89,7 @@ PONTOS = {
     "fb_codigo":          ("funcionario_busca", "Campo onde digita o código (ou pesquisa) do funcionário", 0.15, 0.10),
     "fb_abrir":           ("funcionario_busca", "Onde dar DOIS cliques para abrir a edição (linha do funcionário)", 0.40, 0.30),
     "fu_codigo":          ("funcionario", "Campo Código", 0.133, 0.070),
+    "fu_nome":            ("funcionario", "Campo Nome", 0.404, 0.179),
     "fu_aba_principal":   ("funcionario", "Aba 'Principal'", 0.058, 0.129),
     "fu_horario":         ("funcionario", "Campo 'Horário' (código do quadro)", 0.607, 0.256),
     "fu_aba_horarios":    ("funcionario", "Aba 'Horários'", 0.627, 0.129),
@@ -129,7 +133,8 @@ PADRAO = {
         "parar_no_erro": True,
         "fechar_janelas_no_erro": True,
         "atualizar_auto": True,
-        "funcionario_duplo_clique": True,   # a lista do menu Funcionários abre a edição com 2 cliques
+        "funcionario_duplo_clique": True,
+        "funcionario_modo": "principal",    # principal = pesquisa na tela principal e 2 cliques | menu   # a lista do menu Funcionários abre a edição com 2 cliques
     },
     "teclas": {
         "carregar_codigo": "{ENTER}",                # depois de digitar um código para abrir o registro
