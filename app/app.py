@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.5.0"
+VERSAO = "1.5.1"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -1213,7 +1213,7 @@ class App(ctk.CTk):
                 h = main
             else:
                 h = drv.janela_sob_cursor(x, y, main)
-                if not h or h == main or drv.pid_de(h) != drv.pid_de(main):
+                if not h or h == main or drv.eh_principal(h) or drv.pid_de(h) != drv.pid_de(main):
                     a["fila"].insert(0, k)
                     self.ass_sub.configure(text=f"Pare o mouse em cima da tela '{JANELAS[a['jan']]['nome']}' "
                                                 f"do PcPonto e aperte F8.")

@@ -1,11 +1,11 @@
 {
-  "versao": "1.5.0",
-  "notas": "Atualização sozinha: o robô procura versão nova a cada 3 minutos e se reabre na mesma tela quando você não está usando.",
+  "versao": "1.5.1",
+  "notas": "Segurança: o robô nunca mais fecha nem clica na janela principal do PcPonto; se confundir as telas, ele para e avisa.",
   "arquivos": {
-    "app.py": "3f54d074b4ddeac87e46e9c95188fbca18d5900e3d1323b638ef844418511c1c",
+    "app.py": "d2f646c2a034f682a588aed697d8334d01b6876023a1e1c514ed074f9fcda721",
     "model.py": "d1a59cee028e307545a383feab8dcfbb8792cf0874206beb4a36a499e0e478bc",
     "config.py": "3920ee5f172a5951f1e7c5404e71a042e51f57d22ac2dad199cd85842834425f",
-    "driver.py": "653216c94e22b506006a8ea30d55289a11b4cc6f0e19e487458ed076cfbad984",
+    "driver.py": "6928e6ac8e2ccc87629646f2d4bae1fbc66d163283843585355a59d4811a0274",
     "runner.py": "5e5ebb2781ce9029851bf66620d9ce3cad1f09e593e55a5f01894cc114405e03",
     "updater.py": "3f2bc37c45ae687b06f8932ef40dcf146c975dedded2c6121c80c021a8c1cae9"
   }

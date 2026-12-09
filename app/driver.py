@@ -174,6 +174,14 @@ if IS_WIN:
                 return h
         return None
 
+    def eh_principal(h) -> bool:
+        """A janela principal do PcPonto: o robô NUNCA a fecha nem a confunde com outra tela."""
+        try:
+            return bool(h) and classe(h) not in POPUPS and bool(re.match(r"^PcPonto", titulo(h), re.I)) \
+                and raiz(h) == h
+        except Exception:
+            return False
+
     def candidatos(excluir_pid: int, pid: int | None = None) -> list[int]:
         """Janelas do PcPonto: as de topo e as filhas com barra de título (janelas MDI)."""
         if pid is None:
@@ -182,7 +190,7 @@ if IS_WIN:
                 return []
             pid = pid_de(m)
         topo = [h for h in janelas_topo() if pid_de(h) == pid and pid != excluir_pid]
-        out = list(topo)
+        out = [h for h in topo if not eh_principal(h)]
         for h in topo:
             out += [c for c in filhos(h) if user32.IsWindowVisible(c) and tem_titulo_barra(c)]
         return out
@@ -198,6 +206,8 @@ if IS_WIN:
         if tit and re.search(j["titulo"], tit, re.I):
             return True
         if janela == "principal":
+            return False
+        if eh_principal(h):
             return False
         cl = (classes or {}).get(janela)
         if not forte and cl and classe(h) == cl and list((classes or {}).values()).count(cl) == 1:
@@ -301,6 +311,12 @@ class Driver:
         if not h:
             raise ErroBot("Não encontrei o PcPonto aberto. Abra o PcPonto e faça login antes de iniciar.")
         self.log(f"PcPonto encontrado: '{titulo(h)}'")
+        cl_main = classe(h)
+        classes = self.cfg.data.setdefault("classes", {})
+        for j in [j for j, c in classes.items() if c == cl_main]:
+            classes.pop(j)                      # nunca reconhecer a principal como outra tela
+            self.log(f"  (esqueci o reconhecimento de '{JANELAS.get(j, {}).get('nome', j)}': era a janela principal)")
+        self.atual["principal"] = h
         if pcponto_admin(pid_de(h)) and not eu_admin():
             raise ErroBot("O PcPonto está aberto como ADMINISTRADOR e o robô não. O Windows bloqueia os "
                           "cliques do robô nesse caso. Feche o robô e abra com o botão direito > "
@@ -338,6 +354,10 @@ class Driver:
         self.ctl.checkpoint()
         janela = PONTOS[chave][0]
         h = self.atual.get(janela) or self.achar(janela, timeout=3)
+        if janela != "principal" and eh_principal(h):
+            self.atual.pop(janela, None)
+            raise ErroBot(f"Segurança: confundi a janela principal do PcPonto com '{JANELAS[janela]['nome']}'. "
+                          f"Não cliquei em nada. Recalibre essa tela.")
         if not (user32.IsWindow(h) and user32.IsWindowVisible(h)):
             self.atual.pop(janela, None)
             raise ErroBot(f"A tela '{JANELAS[janela]['nome']}' fechou no meio do cadastro.")
@@ -458,6 +478,9 @@ class Driver:
 
     def fechar_descartando(self, janela: str, h: int):
         """Fecha uma tela que ficou aberta (de uma execução interrompida) sem salvar nada."""
+        if eh_principal(h) or h == self.atual.get("principal"):
+            self.log("  (segurança: não fecho a janela principal do PcPonto)")
+            return
         self.log(f"  '{JANELAS[janela]['nome']}' tinha ficado aberta – fechando para começar limpo")
         self.atual[janela] = h
         self.foco(h)
@@ -561,6 +584,8 @@ class Driver:
                     h = f
             if not h:
                 h = procurar(janela, self.meu_pid, self.pid, self.cfg.data.get("classes"), forte=True)
+            if h and eh_principal(h):
+                h = None
             if h:
                 self.atual[janela] = h
                 cl = classe(h)
@@ -579,6 +604,9 @@ class Driver:
         h = self.atual.get(janela)
         if not h or not user32.IsWindow(h):
             return
+        if eh_principal(h):
+            self.atual.pop(janela, None)
+            return
         if botao:
             self.clicar(botao)
         else:
@@ -594,8 +622,13 @@ class Driver:
 
     def fechar_tudo(self):
         """Usado depois de um erro: fecha as janelas de cadastro abertas sem salvar."""
+        principal = self.atual.get("principal")
         for j in ("manutencao", "gerar", "funcionario", "funcionario_busca", "quadro", "escala", "horario_dia"):
-            h = self.achar(j, timeout=0, obrigatorio=False)
+            h = self.atual.get(j)
+            if not (h and user32.IsWindow(h) and user32.IsWindowVisible(h)):
+                h = procurar(j, self.meu_pid, self.pid, self.cfg.data.get("classes"), forte=True)
+            if h and (eh_principal(h) or h == principal):
+                continue
             if h:
                 self.log(f"  fechando '{JANELAS[j]['nome']}'")
                 user32.PostMessageW(h, WM_CLOSE, 0, 0)
@@ -699,6 +732,8 @@ class Driver:
         busca = str(cod_func) if cod_func else nome
         if not busca:
             raise ErroBot("Funcionário sem código e sem nome.")
+        if eh_principal(hb):
+            raise ErroBot("Segurança: a tela de funcionários foi confundida com a janela principal do PcPonto.")
         if bate(hb, "funcionario", classes) or not self.cfg.o("funcionario_duplo_clique"):
             if not cod_func:
                 raise ErroBot(f"Para '{nome}' preciso do código: esta tela só abre pelo código.")
@@ -727,6 +762,8 @@ class Driver:
                 if not h:
                     h = procurar("funcionario", self.meu_pid, self.pid, classes, forte=True)
                     h = h if h != hb else None
+                if h and eh_principal(h):
+                    h = None
                 if h:
                     self.atual["funcionario"] = h
                     if not titulo(h) and h != hb:
