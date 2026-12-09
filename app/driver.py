@@ -1,0 +1,777 @@
+"""Motor que opera o PcPonto (Windows) com mouse e teclado, seguindo as telas do tutorial.
+
+Cada método corresponde a um bloco de passos do tutorial
+"Criação de escalas PcPonto + Ajuste de horário por dia".
+"""
+from __future__ import annotations
+
+import ctypes
+import re
+import sys
+import time
+from datetime import datetime
+
+from config import JANELAS, MENUS, PONTOS, Config
+from model import data_dir
+
+IS_WIN = sys.platform == "win32"
+POPUPS = ("TMessageForm", "#32770")
+
+
+class Parado(Exception):
+    """O usuário mandou parar."""
+
+
+class ErroBot(Exception):
+    pass
+
+
+class Controle:
+    """Pausa / parada compartilhadas entre a interface e o robô."""
+
+    def __init__(self):
+        import threading
+        self._pausa = threading.Event()
+        self._pausa.set()
+        self.parar = False
+
+    def pausar(self):
+        self._pausa.clear()
+
+    def continuar(self):
+        self._pausa.set()
+
+    @property
+    def pausado(self):
+        return not self._pausa.is_set()
+
+    def checkpoint(self):
+        while not self._pausa.wait(0.1):
+            if self.parar:
+                raise Parado()
+        if self.parar:
+            raise Parado()
+
+
+# ====================================================================== Win32
+if IS_WIN:
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+    WM_GETTEXT, WM_GETTEXTLENGTH, WM_CLOSE = 0x000D, 0x000E, 0x0010
+    BM_GETCHECK = 0x00F0
+    SMTO_ABORTIFHUNG = 0x0002
+    EnumWindowsProc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+
+    def _send(h, msg, wp=0, lp=0):
+        res = ctypes.c_size_t()
+        ok = user32.SendMessageTimeoutW(h, msg, wp, lp, SMTO_ABORTIFHUNG, 2000, ctypes.byref(res))
+        return res.value if ok else None
+
+    def texto_hwnd(h) -> str:
+        n = _send(h, WM_GETTEXTLENGTH) or 0
+        buf = ctypes.create_unicode_buffer(n + 2)
+        res = ctypes.c_size_t()
+        user32.SendMessageTimeoutW(h, WM_GETTEXT, n + 1, buf, SMTO_ABORTIFHUNG, 2000, ctypes.byref(res))
+        return buf.value
+
+    def titulo(h) -> str:
+        n = user32.GetWindowTextLengthW(h)
+        buf = ctypes.create_unicode_buffer(n + 1)
+        user32.GetWindowTextW(h, buf, n + 1)
+        return buf.value
+
+    def classe(h) -> str:
+        buf = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(h, buf, 256)
+        return buf.value
+
+    def pid_de(h) -> int:
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+        return pid.value
+
+    def janelas_topo() -> list[int]:
+        out = []
+
+        def cb(h, _):
+            if user32.IsWindowVisible(h):
+                out.append(h)
+            return True
+        user32.EnumWindows(EnumWindowsProc(cb), 0)
+        return out
+
+    def filhos(h) -> list[int]:
+        out = []
+
+        def cb(c, _):
+            out.append(c)
+            return True
+        user32.EnumChildWindows(h, EnumWindowsProc(cb), 0)
+        return out
+
+    def ret(h) -> tuple[int, int, int, int]:
+        r = wintypes.RECT()
+        user32.GetWindowRect(h, ctypes.byref(r))
+        return r.left, r.top, r.right, r.bottom
+
+    def hwnd_no_ponto(x, y) -> int:
+        return user32.WindowFromPoint(wintypes.POINT(x, y))
+
+    def cursor() -> tuple[int, int]:
+        p = wintypes.POINT()
+        user32.GetCursorPos(ctypes.byref(p))
+        return p.x, p.y
+
+    def tecla_apertada(vk) -> bool:
+        return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+    def eu_admin() -> bool:
+        try:
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except Exception:
+            return False
+
+    def pcponto_admin(pid: int) -> bool:
+        """True se o processo está elevado (ou se não dá para abrir o token dele, sinal de elevação)."""
+        k32, adv = ctypes.windll.kernel32, ctypes.windll.advapi32
+        k32.OpenProcess.restype = wintypes.HANDLE
+        hp = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not hp:
+            return False
+        tok = wintypes.HANDLE()
+        try:
+            if not adv.OpenProcessToken(hp, 0x0008, ctypes.byref(tok)):  # TOKEN_QUERY
+                return ctypes.GetLastError() == 5  # acesso negado
+            elev = wintypes.DWORD()
+            n = wintypes.DWORD()
+            ok = adv.GetTokenInformation(tok, 20, ctypes.byref(elev), 4, ctypes.byref(n))  # TokenElevation
+            k32.CloseHandle(tok)
+            return bool(ok and elev.value)
+        finally:
+            k32.CloseHandle(hp)
+
+    POPUPS = ("TMessageForm", "#32770")
+    IGNORAR = ("Chrome_WidgetWin_1", "MozillaWindowClass", "CabinetWClass", "Notepad", "ApplicationFrameWindow")
+
+    GWL_STYLE, WS_CAPTION = -16, 0x00C00000
+
+    def tem_titulo_barra(h) -> bool:
+        return (user32.GetWindowLongW(h, GWL_STYLE) & WS_CAPTION) == WS_CAPTION
+
+    def principal_pcponto(excluir_pid: int) -> int | None:
+        rx = re.compile(JANELAS["principal"]["titulo"], re.I)
+        for h in janelas_topo():
+            if pid_de(h) != excluir_pid and classe(h) not in POPUPS + IGNORAR and rx.search(titulo(h)):
+                return h
+        return None
+
+    def candidatos(excluir_pid: int, pid: int | None = None) -> list[int]:
+        """Janelas do PcPonto: as de topo e as filhas com barra de título (janelas MDI)."""
+        if pid is None:
+            m = principal_pcponto(excluir_pid)
+            if not m:
+                return []
+            pid = pid_de(m)
+        topo = [h for h in janelas_topo() if pid_de(h) == pid and pid != excluir_pid]
+        out = list(topo)
+        for h in topo:
+            out += [c for c in filhos(h) if user32.IsWindowVisible(c) and tem_titulo_barra(c)]
+        return out
+
+    def textos_filhos(h) -> str:
+        return "\n".join(t for t in (texto_hwnd(c) for c in filhos(h)[:400]) if t)
+
+    def bate(h, janela: str, classes: dict | None = None) -> bool:
+        if classe(h) in POPUPS:
+            return False
+        j, tit = JANELAS[janela], titulo(h)
+        if tit and re.search(j["titulo"], tit, re.I):
+            return True
+        if janela == "principal":
+            return False
+        if classes and classes.get(janela) and classe(h) == classes[janela]:
+            return True
+        if j.get("assinatura"):
+            txt = textos_filhos(h)
+            if all(re.search(a, txt, re.I | re.M) for a in j["assinatura"]) and \
+                    not any(re.search(n, txt, re.I | re.M) for n in j.get("sem", [])):
+                return True
+        return False
+
+    def procurar(janela: str, excluir_pid: int, pid: int | None = None, classes: dict | None = None):
+        """Acha a janela pelo título, pela classe aprendida na calibração ou pelos textos dela
+        (algumas telas do PcPonto não têm título)."""
+        if janela == "principal":
+            return principal_pcponto(excluir_pid) if pid is None else next(
+                (h for h in janelas_topo() if pid_de(h) == pid and bate(h, "principal")), None)
+        for h in candidatos(excluir_pid, pid):
+            if bate(h, janela, classes):
+                return h
+        return None
+
+    def janela_sob_cursor(x: int, y: int, principal: int | None) -> int | None:
+        """A tela (diálogo) que está debaixo do mouse."""
+        h = hwnd_no_ponto(x, y)
+        if not h:
+            return None
+        r = raiz(h)
+        if principal and r == principal:      # janela MDI dentro da principal
+            atual = h
+            while atual and atual != principal:
+                if tem_titulo_barra(atual):
+                    return atual
+                atual = user32.GetParent(atual)
+            return principal
+        return r
+
+    def raiz(h) -> int:
+        return user32.GetAncestor(h, 2)  # GA_ROOT
+else:  # permite importar no Linux (modo simulação / testes)
+    def cursor():
+        return 0, 0
+
+    def tecla_apertada(vk):
+        return False
+
+
+VK_F8, VK_F9, VK_F10 = 0x77, 0x78, 0x79
+_ESPECIAIS = re.compile(r"([{}+^%~()])")
+
+
+def escapar(txt: str) -> str:
+    return _ESPECIAIS.sub(lambda m: "{" + m.group(1) + "}", str(txt))
+
+
+# ====================================================================== Driver
+class Driver:
+    def __init__(self, cfg: Config, log, controle: Controle):
+        if not IS_WIN:
+            raise ErroBot("O modo real só funciona no Windows. Use o modo Simulação.")
+        from pywinauto import keyboard, mouse  # noqa: import tardio (só Windows)
+        self._kb, self._mouse = keyboard, mouse
+        self.cfg, self.log, self.ctl = cfg, log, controle
+        self.meu_pid = __import__("os").getpid()
+        self.pid = None
+        self.atual: dict[str, int] = {}
+
+    # ------------------------------------------------------------- básicos
+    def espera(self, seg: float):
+        fim = time.time() + seg
+        while time.time() < fim:
+            self.ctl.checkpoint()
+            time.sleep(min(0.05, max(0, fim - time.time())))
+        self.ctl.checkpoint()
+
+    def achar(self, janela: str, timeout: float | None = None, obrigatorio=True) -> int | None:
+        timeout = self.cfg.t("timeout_janela") if timeout is None else timeout
+        fim = time.time() + timeout
+        while True:
+            h = self.atual.get(janela)
+            if not (h and user32.IsWindow(h) and user32.IsWindowVisible(h)):
+                h = procurar(janela, self.meu_pid, self.pid, self.cfg.data.get("classes"))
+            if h:
+                if janela == "principal" and self.pid is None:
+                    self.pid = pid_de(h)
+                self.atual[janela] = h
+                return h
+            if time.time() >= fim:
+                break
+            self.espera(0.25)
+        if obrigatorio:
+            raise ErroBot(f"Janela '{JANELAS[janela]['nome']}' não apareceu.")
+        return None
+
+    def conectar(self):
+        h = self.achar("principal", timeout=3, obrigatorio=False)
+        if not h:
+            raise ErroBot("Não encontrei o PcPonto aberto. Abra o PcPonto e faça login antes de iniciar.")
+        self.log(f"PcPonto encontrado: '{titulo(h)}'")
+        if pcponto_admin(pid_de(h)) and not eu_admin():
+            raise ErroBot("O PcPonto está aberto como ADMINISTRADOR e o robô não. O Windows bloqueia os "
+                          "cliques do robô nesse caso. Feche o robô e abra com o botão direito > "
+                          "'Executar como administrador' (ou use o botão que aparece na tela Executar).")
+        return h
+
+    def foco(self, h: int):
+        from pywinauto.controls.hwndwrapper import HwndWrapper
+        r = raiz(h)
+        if r and r != h:          # janela MDI dentro do PcPonto
+            self.foco(r)
+            user32.BringWindowToTop(h)
+            time.sleep(0.1)
+            return
+        try:
+            w = HwndWrapper(h)
+            if w.is_minimized():
+                w.restore()
+            w.set_focus()
+        except Exception:
+            user32.SetForegroundWindow(h)
+        time.sleep(0.15)
+
+    def xy(self, chave: str) -> tuple[int, int]:
+        janela = PONTOS[chave][0]
+        h = self.atual.get(janela)
+        if not h or not user32.IsWindow(h):
+            h = self.achar(janela)
+        return self.cfg.resolver(chave, ret(h))
+
+    def clicar(self, chave: str, duplo=False):
+        self.ctl.checkpoint()
+        janela = PONTOS[chave][0]
+        h = self.atual.get(janela) or self.achar(janela)
+        self.foco(h)
+        x, y = self.xy(chave)
+        if duplo:
+            self._mouse.double_click(coords=(x, y))
+        else:
+            self._mouse.click(coords=(x, y))
+        self.espera(self.cfg.t("acao"))
+
+    def teclas(self, seq: str):
+        self.ctl.checkpoint()
+        if seq:
+            self._kb.send_keys(seq, pause=self.cfg.t("digitar"))
+            self.espera(self.cfg.t("acao"))
+
+    def digitar(self, txt: str):
+        self.ctl.checkpoint()
+        self._kb.send_keys(escapar(txt), with_spaces=True, pause=self.cfg.t("digitar"))
+        self.espera(self.cfg.t("acao"))
+
+    def preencher(self, chave: str, valor, depois: str = ""):
+        """Clica no campo, seleciona tudo e digita o valor."""
+        self.clicar(chave)
+        self.teclas("{HOME}+{END}")
+        self.digitar(str(valor))
+        if depois:
+            self.teclas(depois)
+
+    def ler(self, chave: str) -> str:
+        x, y = self.xy(chave)
+        h = hwnd_no_ponto(x, y)
+        return texto_hwnd(h).strip() if h else ""
+
+    def ler_int(self, chave: str) -> int | None:
+        m = re.search(r"\d+", self.ler(chave))
+        return int(m.group()) if m else None
+
+    def marcar(self, chave: str, marcado: bool):
+        x, y = self.xy(chave)
+        h = hwnd_no_ponto(x, y)
+        estado = _send(h, BM_GETCHECK) if h else None
+        if estado in (0, 1):
+            if bool(estado) != marcado:
+                self.clicar(chave)
+        else:
+            self.log(f"  (não consegui ler a caixa '{PONTOS[chave][1]}'; deixei como está)")
+
+    def print_tela(self, nome: str) -> str | None:
+        try:
+            from PIL import ImageGrab
+            p = data_dir() / "logs" / f"{datetime.now():%Y%m%d-%H%M%S}-{nome}.png"
+            ImageGrab.grab(all_screens=True).save(p)
+            return str(p)
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------- avisos
+    def avisos(self, esperar: float = 0.0) -> list[str]:
+        """Trata janelas de confirmação/aviso do PcPonto. Retorna os títulos vistos."""
+        vistos = []
+        fim = time.time() + esperar
+        conhecidos = [re.compile(j["titulo"], re.I) for j in JANELAS.values()]
+        while True:
+            achou = False
+            for h in janelas_topo():
+                if pid_de(h) != self.pid:
+                    continue
+                cls, tit = classe(h), titulo(h)
+                popup = cls in ("TMessageForm", "#32770")
+                if not popup and (any(rx.search(tit) for rx in conhecidos) or not tit
+                                  or h in self.atual.values()):
+                    continue
+                if popup or re.search(r"confirma|aten..o|aviso|erro|error|informa|warning", tit, re.I):
+                    textos = [texto_hwnd(c) for c in filhos(h)]
+                    msg = " | ".join(t for t in textos if t and len(t) > 2)[:300]
+                    shot = self.print_tela("aviso")
+                    self.log(f"  ⚠ Janela '{tit}' {('– ' + msg) if msg else ''}"
+                             f"{(' (print: ' + shot + ')') if shot else ''}")
+                    vistos.append(f"{tit} {msg}".strip())
+                    if re.search(r"\berro\b|error", tit + " " + msg, re.I):
+                        self.foco(h)
+                        self.teclas("{ENTER}")
+                        raise ErroBot(f"O PcPonto mostrou um erro: {tit} {msg}")
+                    if self.cfg.o("confirmar_avisos"):
+                        self.foco(h)
+                        self.teclas("{ENTER}")
+                        achou = True
+                    else:
+                        raise ErroBot(f"Janela de aviso aberta: {tit}")
+            if not achou and time.time() >= fim:
+                break
+            self.espera(0.3)
+        return vistos
+
+    # ------------------------------------------------------------- janelas
+    def abrir(self, janela: str) -> int:
+        if self.achar(janela, timeout=0, obrigatorio=False):
+            self.log(f"  '{JANELAS[janela]['nome']}' já estava aberta")
+            h = self.atual[janela]
+            self.foco(h)
+            return h
+        principal = self.achar("principal")
+        menu, item, _ = MENUS[janela]
+        idx = int(self.cfg.data["menus"].get(janela, MENUS[janela][2]))
+        cabecalho = "menu_cadastros" if menu == "Cadastros" else "menu_ponto"
+        item_ponto = f"mi_{janela}"
+        extra = int(self.cfg.data["opcoes"].get("menu_setas_extra", 1))
+        tentativas = []
+        if self.cfg.calibrado(item_ponto):
+            tentativas.append(("clique no item calibrado", "item"))
+        if self.cfg.o("estrategia_menu") == "auto":
+            tentativas.append(("menu padrão do Windows", "nativo"))
+        tentativas.append((f"clique em '{menu}' + {idx + extra} setas", idx + extra))
+        alt = idx + (0 if extra else 1)
+        tentativas.append((f"clique em '{menu}' + {alt} setas", alt))
+
+        chave_ok = f"menu_ok_{menu}"
+        ok_antes = self.cfg.data["opcoes"].get(chave_ok)
+        tentativas.sort(key=lambda t: 0 if str(t[1]) == str(ok_antes)
+                        or (ok_antes == "setas" and isinstance(t[1], int)) else 1)
+        for nome, modo in tentativas:
+            self.foco(principal)
+            antes = set(candidatos(self.meu_pid, self.pid))
+            try:
+                if modo == "item":
+                    self.clicar(cabecalho)
+                    self.espera(0.6)
+                    x, y = self.xy(item_ponto)
+                    self._mouse.click(coords=(x, y))
+                elif modo == "nativo":
+                    from pywinauto import Application
+                    app = Application(backend="win32").connect(handle=principal)
+                    app.window(handle=principal).menu_select(f"{menu}->{item}")
+                else:
+                    self.clicar(cabecalho)
+                    self.espera(0.6)
+                    self.teclas("{DOWN}" * modo + "{ENTER}")
+            except Parado:
+                raise
+            except Exception:
+                pass
+            h = self._janela_nova(janela, antes, principal, 4)
+            if h:
+                self.log(f"  '{JANELAS[janela]['nome']}' aberta ({nome})")
+                marca = "setas" if isinstance(modo, int) else modo
+                if ok_antes != marca:
+                    self.cfg.data["opcoes"][chave_ok] = marca
+                    self.cfg.save()
+                self.espera(self.cfg.t("abrir_janela"))
+                self.foco(h)
+                return h
+            self.log(f"  tentativa '{nome}' não abriu a janela")
+            self.foco(principal)
+            self.teclas("{ESC}{ESC}")
+            self.espera(0.5)
+        self.print_tela("menu")
+        raise ErroBot(
+            f"Não consegui abrir '{menu} > {item}'. Vá em Calibração > janela 'PcPonto (janela principal)' "
+            f"e calibre o menu '{menu}' e o item '{item}' (abra o menu clicando, pare o mouse no item e "
+            f"aperte F8). Se o PcPonto roda como administrador, abra o robô como administrador também.")
+
+    def _janela_nova(self, janela, antes, principal, timeout):
+        """Espera a tela abrir: reconhece pelo título/classe/textos ou por ser a janela nova que surgiu."""
+        fim = time.time() + timeout
+        while True:
+            h = procurar(janela, self.meu_pid, self.pid, self.cfg.data.get("classes"))
+            if not h:
+                novas = [w for w in candidatos(self.meu_pid, self.pid)
+                         if w not in antes and w != principal and classe(w) not in POPUPS]
+                h = novas[0] if novas else None
+            if h:
+                self.atual[janela] = h
+                cl = classe(h)
+                if not titulo(h) and self.cfg.data.setdefault("classes", {}).get(janela) != cl:
+                    self.cfg.data["classes"][janela] = cl
+                    try:
+                        self.cfg.save()
+                    except Exception:
+                        pass
+                return h
+            if time.time() >= fim:
+                return None
+            self.espera(0.25)
+
+    def fechar(self, janela: str, botao: str | None = None):
+        h = self.atual.get(janela)
+        if not h or not user32.IsWindow(h):
+            return
+        if botao:
+            self.clicar(botao)
+        else:
+            self.foco(h)
+            self.teclas(self.cfg.k("fechar_janela"))
+        fim = time.time() + 5
+        while user32.IsWindow(h) and user32.IsWindowVisible(h) and time.time() < fim:
+            self.avisos()
+            self.espera(0.25)
+        if user32.IsWindow(h) and user32.IsWindowVisible(h):
+            raise ErroBot(f"A janela '{JANELAS[janela]['nome']}' não fechou.")
+        self.atual.pop(janela, None)
+
+    def fechar_tudo(self):
+        """Usado depois de um erro: fecha as janelas de cadastro abertas sem salvar."""
+        for j in ("manutencao", "gerar", "funcionario", "quadro", "escala", "horario_dia"):
+            h = self.achar(j, timeout=0, obrigatorio=False)
+            if h:
+                self.log(f"  fechando '{JANELAS[j]['nome']}'")
+                user32.PostMessageW(h, WM_CLOSE, 0, 0)
+                time.sleep(1)
+                for w in janelas_topo():
+                    if pid_de(w) == self.pid and classe(w) in ("TMessageForm", "#32770"):
+                        self.log("  janela pedindo confirmação ao fechar – deixei para você decidir")
+                        return
+
+    def salvar(self, botao: str):
+        self.clicar(botao)
+        self.espera(self.cfg.t("salvar"))
+        self.avisos(esperar=0.6)
+
+    # ================================================================ passos
+    def criar_horario_dia(self, e1, s1, e2, s2) -> int:
+        """Passo 1: Cadastros -> Horários por dia -> Novo."""
+        self.abrir("horario_dia")
+        self.clicar("hd_novo")
+        for chave, val in (("hd_h1", e1), ("hd_h2", s1), ("hd_h3", e2), ("hd_h4", s2)):
+            if val:
+                self.preencher(chave, val)
+        self.teclas("{TAB}")
+        if self.cfg.o("usar_lampada_descricao"):
+            self.clicar("hd_lampada")
+        cod = self.ler_int("hd_codigo")
+        self.salvar("hd_salvar")
+        cod = self.ler_int("hd_codigo") or cod
+        if not cod:
+            raise ErroBot("Não consegui ler o código do horário por dia. Calibre o campo Código.")
+        self.fechar("horario_dia", "hd_sair")
+        return cod
+
+    def criar_escala(self, codigos_dia: list[int]) -> int:
+        """Passos 7-9: Cadastro de escalas -> Novo -> Inserir semana -> horários por dia -> lâmpada."""
+        self.abrir("escala")
+        self.clicar("es_novo")
+        self.clicar("es_inserir_semana")
+        self.espera(0.5)
+        self.clicar("es_linha1_horario")
+        for i, cod in enumerate(codigos_dia):
+            self.digitar(str(cod))
+            self.teclas(self.cfg.k("es_proxima_linha") if i < 6 else self.cfg.k("es_fim_grade"))
+        if self.cfg.o("usar_lampada_descricao"):
+            self.clicar("es_lampada")
+        cod = self.ler_int("es_codigo")
+        self.salvar("es_salvar")
+        cod = self.ler_int("es_codigo") or cod
+        if not cod:
+            raise ErroBot("Não consegui ler o código da escala. Calibre o campo Código.")
+        self.fechar("escala", "es_sair")
+        return cod
+
+    def criar_quadro(self, base: int, cod_escala: int, descricao: str) -> int:
+        """Passos 3-10: copia o quadro vigente, limpa a Fixa, coloca a escala na Variável e salva."""
+        self.abrir("quadro")
+        self.preencher("qh_codigo", base, self.cfg.k("carregar_codigo"))
+        self.espera(0.8)
+        self.avisos()
+        lido = self.ler_int("qh_codigo")
+        if lido is not None and lido != base:
+            raise ErroBot(f"Não consegui abrir o quadro base {base} (o campo mostra {lido}).")
+        self.clicar("qh_copiar")                     # passo 4
+        self.espera(0.8)
+        self.avisos()
+        novo = self.ler_int("qh_codigo")
+        if novo == base:
+            raise ErroBot("A cópia do quadro não gerou código novo. Confira o botão copiar na calibração.")
+        if self.cfg.o("limpar_fixa_segunda"):        # passos 5 e 6
+            self.clicar("qh_aba_fixa")
+            for c in ("qh_seg_e1", "qh_seg_s1", "qh_seg_e2", "qh_seg_s2"):
+                self.clicar(c)
+                self.teclas(self.cfg.k("qh_apagar_celula"))
+            self.clicar("qh_copiar_seta")
+            self.espera(0.4)
+            self.teclas(self.cfg.k("qh_menu_seg_a_sab"))
+            self.avisos(esperar=0.4)
+        if descricao:
+            self.preencher("qh_descricao", descricao[:60])
+        self.clicar("qh_aba_variavel")               # passo 7
+        self.preencher("qh_escala", cod_escala, "{TAB}")   # passo 9
+        self.salvar("qh_salvar")                     # passo 10
+        novo = self.ler_int("qh_codigo") or novo
+        if not novo:
+            raise ErroBot("Não consegui ler o código do quadro novo.")
+        self.fechar("quadro", "qh_sair")
+        return novo
+
+    def trocar_quadro_funcionario(self, cod_func: int, quadro_novo: int,
+                                  quadro_antigo: int | None,
+                                  periodo_antigo: tuple[str, str] | None) -> int:
+        """Passos 11-15. Retorna o código do quadro antigo."""
+        self.abrir("funcionario")
+        self.preencher("fu_codigo", cod_func, self.cfg.k("carregar_codigo"))
+        self.espera(0.8)
+        self.avisos()
+        lido = self.ler_int("fu_codigo")
+        if lido is not None and lido != cod_func:
+            raise ErroBot(f"Funcionário {cod_func} não abriu (o campo mostra {lido}).")
+        self.clicar("fu_aba_principal")
+        atual = self.ler_int("fu_horario")
+        antigo = quadro_antigo if quadro_antigo else atual
+        if not antigo:
+            raise ErroBot("Não consegui ler o quadro atual. Informe o 'quadro antigo' do funcionário.")
+        if antigo == quadro_novo:
+            raise ErroBot(f"O funcionário já está no quadro {quadro_novo}. Informe o quadro antigo manualmente.")
+        self.log(f"  quadro atual: {atual}  ->  novo: {quadro_novo}")
+        self.preencher("fu_horario", quadro_novo, "{TAB}")          # passo 12
+        if periodo_antigo:                                          # passos 13-14
+            self.clicar("fu_aba_horarios")
+            self.clicar("fu_hor_linha1")
+            self.teclas("{F2}")
+            self.espera(0.3)
+            x, y = self.xy("fu_hor_linha1")
+            h = hwnd_no_ponto(x, y)
+            conteudo = texto_hwnd(h).strip() if h and "inplace" in classe(h).lower() else None
+            self.teclas("{ESC}")
+            if conteudo is None or re.search(r"\d", conteudo):
+                self.log("  aba Horários já tem linhas – indo para uma linha nova")
+                self.teclas(self.cfg.k("fu_ir_para_linha_nova"))
+            prox = self.cfg.k("fu_proximo_campo")
+            self.digitar(periodo_antigo[0])
+            self.teclas(prox)
+            self.digitar(periodo_antigo[1])
+            self.teclas(prox)
+            self.digitar(str(antigo))
+            self.teclas(prox)
+        self.salvar("fu_salvar")                                     # passo 15
+        self.fechar("funcionario", "fu_sair")
+        return antigo
+
+    def gerar_escala(self, cod_func: int, periodo: str):
+        """Passo 16: Ponto -> Gerar escalas (somente este funcionário)."""
+        self.abrir("gerar")
+        self.clicar("ge_aba_func")
+        self.preencher("ge_intervalo_de", cod_func, "{TAB}")
+        self.preencher("ge_intervalo_ate", cod_func, "{TAB}")
+        self.preencher("ge_periodo", periodo, "{TAB}")
+        self.marcar("ge_sobrescrever", bool(self.cfg.o("sobrescrever_escala")))
+        h = self.atual["gerar"]
+        self.clicar("ge_salvar")
+        fim = time.time() + self.cfg.t("timeout_gerar")
+        self.espera(self.cfg.t("salvar"))
+        while time.time() < fim:
+            self.avisos()
+            if not user32.IsWindow(h) or not user32.IsWindowVisible(h):
+                self.atual.pop("gerar", None)
+                return
+            if user32.IsWindowEnabled(h):
+                break
+            self.espera(0.5)
+        self.avisos(esperar=1.0)
+        self.fechar("gerar", "ge_sair")
+
+    def manutencao(self, cod_func: int, periodo: str, dias_apagar: int,
+                   ajustes: list[tuple[int, int, str]]):
+        """Passos 17-19: apaga o horário por dia dos dias antigos e aplica trocas de DSR."""
+        self.abrir("manutencao")
+        self.preencher("mc_codigo", cod_func, self.cfg.k("carregar_codigo"))
+        self.espera(1.0)
+        self.avisos()
+        if self.cfg.o("definir_periodo_manutencao"):
+            self.preencher("mc_periodo", periodo, self.cfg.k("carregar_codigo"))
+            self.espera(1.0)
+        if dias_apagar > 0:
+            self.clicar("mc_linha1_horario")
+            self.teclas(self.cfg.k("mc_inicio_grade"))
+            self.clicar("mc_linha1_horario")
+            seq = self.cfg.k("mc_apagar_e_descer")
+            for i in range(dias_apagar):
+                self.teclas(seq)
+            self.log(f"  {dias_apagar} dia(s) voltaram para o horário antigo")
+        for idx, cod, dtxt in ajustes:
+            self.clicar("mc_linha1_horario")
+            self.teclas(self.cfg.k("mc_inicio_grade"))
+            self.clicar("mc_linha1_horario")
+            if idx:
+                self.teclas("{DOWN}" * idx)
+            self.digitar(str(cod))
+            self.teclas("{TAB}")
+            self.log(f"  {dtxt}: horário {cod}")
+        self.salvar("mc_salvar")
+        self.fechar("manutencao", "mc_sair")
+
+
+# ====================================================================== Simulação
+class DriverSimulado:
+    """Mesmo roteiro, sem tocar no PcPonto. Serve para conferir o plano antes de rodar."""
+
+    def __init__(self, cfg, log, controle):
+        self.cfg, self.log, self.ctl = cfg, log, controle
+        self._n = {"hd": 900, "es": 900, "qh": 900}
+
+    def _p(self, s=0.15):
+        fim = time.time() + s
+        while time.time() < fim:
+            self.ctl.checkpoint()
+            time.sleep(0.03)
+
+    def conectar(self):
+        self.log("[simulação] PcPonto fictício conectado")
+
+    def criar_horario_dia(self, e1, s1, e2, s2):
+        self._p()
+        self._n["hd"] += 1
+        self.log(f"  [sim] Cadastros > Horários por dia > Novo: {e1} {s1} {e2} {s2} > lâmpada > Salvar")
+        return self._n["hd"]
+
+    def criar_escala(self, codigos_dia):
+        self._p()
+        self._n["es"] += 1
+        self.log(f"  [sim] Cadastros > Escalas > Novo > Inserir semana > {codigos_dia} > Salvar")
+        return self._n["es"]
+
+    def criar_quadro(self, base, cod_escala, descricao):
+        self._p()
+        self._n["qh"] += 1
+        self.log(f"  [sim] Quadro {base} > copiar > limpa Fixa > Variável: escala {cod_escala} > Salvar")
+        return self._n["qh"]
+
+    def trocar_quadro_funcionario(self, cod_func, quadro_novo, quadro_antigo, periodo_antigo):
+        self._p()
+        antigo = quadro_antigo or 1
+        extra = f" + aba Horários {periodo_antigo[0]}–{periodo_antigo[1]} = quadro {antigo}" if periodo_antigo else ""
+        self.log(f"  [sim] Funcionário {cod_func}: quadro {antigo} -> {quadro_novo}{extra} > Salvar")
+        return antigo
+
+    def gerar_escala(self, cod_func, periodo):
+        self._p()
+        self.log(f"  [sim] Ponto > Gerar escalas: func {cod_func}..{cod_func}, período {periodo} > Salvar")
+
+    def manutencao(self, cod_func, periodo, dias_apagar, ajustes):
+        self._p()
+        aj = ", ".join(f"{d}={c}" for _, c, d in ajustes)
+        self.log(f"  [sim] Manutenção {cod_func}: apaga horário dos {dias_apagar} primeiro(s) dia(s)"
+                 f"{(' | ajustes: ' + aj) if aj else ''} > Salvar")
+
+    def print_tela(self, nome):
+        return None
+
+    def fechar_tudo(self):
+        pass

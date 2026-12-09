@@ -1,0 +1,12 @@
+{
+  "versao": "1.1.0",
+  "notas": "Telas sem título reconhecidas, cadastro só de horários por dia, atualização automática.",
+  "arquivos": {
+    "app.py": "a45c0e7a3b33ad813fc49f4b907cab7e2b3648d4c8227958a848550603081d4c",
+    "model.py": "b79905a908f2bd89ef473a12be1e6f48e3cf03bcfecef1cb242650a40836ac4e",
+    "config.py": "51c742e71a7fce2f8818b37d774d1aa80e3276c6c5276fcff19aeda6e4cf3f5c",
+    "driver.py": "540472fc54891964714c12d87d2e997f69a658c3373eeb612143e3fd2e36233c",
+    "runner.py": "381f1ae1228094b5ef6456d67e9acf0b9613f3fdf250d7518082583ef371651c",
+    "updater.py": "3f2bc37c45ae687b06f8932ef40dcf146c975dedded2c6121c80c021a8c1cae9"
+  }
+}

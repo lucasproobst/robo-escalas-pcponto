@@ -1,0 +1,285 @@
+"""Modelo de dados do PcPonto Bot: planos de horário, funcionários e cálculo das etapas."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+DIAS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"]
+
+
+def data_dir() -> Path:
+    base = os.environ.get("APPDATA") or str(Path.home())
+    p = Path(base) / "PcPontoBot"
+    p.mkdir(parents=True, exist_ok=True)
+    (p / "logs").mkdir(exist_ok=True)
+    return p
+
+
+# ---------------------------------------------------------------- utilidades
+_HORA = re.compile(r"^\s*(\d{1,2})[:hH.]?(\d{2})\s*$")
+
+
+def norm_hora(txt: str) -> str:
+    """'7:00', '0700', '07h00' -> '07:00'. Vazio -> ''."""
+    txt = (txt or "").strip()
+    if not txt:
+        return ""
+    m = _HORA.match(txt)
+    if not m:
+        raise ValueError(f"Hora inválida: '{txt}' (use HH:MM)")
+    h, mi = int(m.group(1)), int(m.group(2))
+    if h > 23 or mi > 59:
+        raise ValueError(f"Hora inválida: '{txt}'")
+    return f"{h:02d}:{mi:02d}"
+
+
+def minutos(h: str) -> int:
+    hh, mm = h.split(":")
+    return int(hh) * 60 + int(mm)
+
+
+def fmt_min(m: int) -> str:
+    sinal = "-" if m < 0 else ""
+    m = abs(m)
+    return f"{sinal}{m // 60:02d}:{m % 60:02d}"
+
+
+def parse_data(txt: str) -> date:
+    txt = (txt or "").strip()
+    for f in ("%d/%m/%Y", "%d/%m/%y", "%d%m%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(txt, f).date()
+        except ValueError:
+            pass
+    raise ValueError(f"Data inválida: '{txt}' (use dd/mm/aaaa)")
+
+
+def fmt_data(d: date) -> str:
+    return d.strftime("%d/%m/%Y")
+
+
+def parse_codigos(txt: str) -> list[int]:
+    """'1, 2, 5-8; 10' -> [1, 2, 5, 6, 7, 8, 10] (sem repetir, na ordem)."""
+    out: list[int] = []
+    for parte in re.split(r"[,;\s]+", (txt or "").strip()):
+        if not parte:
+            continue
+        if "-" in parte:
+            a, b = parte.split("-", 1)
+            a, b = int(a), int(b)
+            if b < a:
+                a, b = b, a
+            if b - a > 5000:
+                raise ValueError(f"Intervalo grande demais: {parte}")
+            rng = range(a, b + 1)
+        else:
+            rng = [int(parte)]
+        for c in rng:
+            if c not in out:
+                out.append(c)
+    return out
+
+
+def parse_ajustes(txt: str) -> list[tuple[date | str, int]]:
+    """'24/12=2; 25/12=2; 21/12/2026=3' -> lista (data_texto, codigo).
+    A data sem ano é resolvida depois com o ano do cartão."""
+    res = []
+    for parte in re.split(r"[;\n]+", (txt or "").strip()):
+        parte = parte.strip()
+        if not parte:
+            continue
+        if "=" not in parte:
+            raise ValueError(f"Ajuste inválido '{parte}' (use dd/mm=código)")
+        d, c = parte.split("=", 1)
+        res.append((d.strip(), int(c.strip())))
+    return res
+
+
+# ---------------------------------------------------------------- entidades
+@dataclass
+class Plano:
+    """Um horário novo (ex.: 07:00-12:00 / 13:00-16:24) + escala + quadro."""
+    nome: str = ""
+    e1: str = "07:00"
+    s1: str = "12:00"
+    e2: str = "13:00"
+    s2: str = "16:24"
+    dsr_dias: list[int] = field(default_factory=list)  # 0=Dom ... 6=Sáb (só para criar escala)
+    cod_dsr: int = 2              # código do "horário por dia" que significa DSR
+    quadro_base: int = 1          # quadro vigente que será copiado (passo 4)
+    # Códigos já existentes/criados no PcPonto (vazios = o bot cria)
+    cod_horario_dia: int | None = None
+    cod_escala: int | None = None
+    cod_quadro: int | None = None
+    funcionarios_txt: str = ""   # quem usa este horário (só para referência)
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+
+    def normalizar(self) -> None:
+        self.e1, self.s1 = norm_hora(self.e1), norm_hora(self.s1)
+        self.e2, self.s2 = norm_hora(self.e2), norm_hora(self.s2)
+        if not self.e1 or not self.s1:
+            raise ValueError("Informe ao menos a 1ª entrada e a 1ª saída.")
+        if bool(self.e2) != bool(self.s2):
+            raise ValueError("Preencha a 2ª entrada e a 2ª saída juntas (ou deixe as duas vazias).")
+        if not (0 <= len(self.dsr_dias) <= 6):
+            raise ValueError("Escolha de 0 a 6 dias de DSR.")
+        if not self.nome.strip():
+            self.nome = self.descricao_padrao()
+
+    # ---- cálculos
+    def minutos_dia(self) -> int:
+        tot = (minutos(self.s1) - minutos(self.e1)) % (24 * 60)
+        if self.e2 and self.s2:
+            tot += (minutos(self.s2) - minutos(self.e2)) % (24 * 60)
+        return tot
+
+    def dias_trabalhados(self) -> int:
+        return 7 - len(self.dsr_dias)
+
+    def minutos_semana(self) -> int:
+        dias = self.dias_trabalhados() if self.dsr_dias else 5
+        return self.minutos_dia() * dias
+
+    def faixa(self) -> str:
+        t = f"{self.e1}-{self.s1}"
+        if self.e2:
+            t += f", {self.e2}-{self.s2}"
+        return t
+
+    def descricao_padrao(self) -> str:
+        if not self.dsr_dias:
+            return f"{self.faixa()} ({fmt_min(self.minutos_dia())})"
+        trab = [DIAS[i] for i in range(7) if i not in self.dsr_dias]
+        dias = f"{trab[0]} a {trab[-1]}" if trab else "Sem dias"
+        return f"{dias}: {self.faixa()} ({fmt_min(self.minutos_dia())})"
+
+    def dsr_texto(self) -> str:
+        return ", ".join(DIAS[i] for i in sorted(self.dsr_dias)) or "—"
+
+    def codigos_escala(self, cod_horario: int) -> list[int]:
+        """Código do 'horário por dia' para cada linha da escala (Dom..Sáb)."""
+        return [self.cod_dsr if i in self.dsr_dias else cod_horario for i in range(7)]
+
+
+@dataclass
+class Funcionario:
+    codigo: int = 0
+    nome: str = ""
+    plano_id: str = ""
+    quadro_antigo: int | None = None   # vazio = o bot lê no cadastro
+    inicio_cartao: str = ""            # dd/mm/aaaa (1º dia do cartão)
+    inicio_vigencia: str = ""          # dd/mm/aaaa (1º dia do horário novo)
+    ajustes: str = ""                  # opcional: '24/12=2; 21/12=3'  (passo 19)
+    status: str = "pendente"           # pendente | ok | erro | parcial
+    etapa_ok: list[str] = field(default_factory=list)
+    msg: str = ""
+
+    def datas(self) -> tuple[date, date]:
+        ini = parse_data(self.inicio_cartao)
+        vig = parse_data(self.inicio_vigencia) if self.inicio_vigencia.strip() else ini
+        if vig < ini:
+            raise ValueError("O início do horário novo não pode ser antes do início do cartão.")
+        return ini, vig
+
+    def dias_antigos(self) -> int:
+        """Quantos dias do cartão continuam no horário antigo (passos 14 e 17)."""
+        ini, vig = self.datas()
+        return (vig - ini).days
+
+    def periodo_antigo(self) -> tuple[str, str] | None:
+        ini, vig = self.datas()
+        if vig <= ini:
+            return None
+        return fmt_data(ini), fmt_data(vig - timedelta(days=1))
+
+    def ajustes_resolvidos(self) -> list[tuple[int, int, str]]:
+        """-> [(indice_da_linha_no_cartao, codigo, data_txt)]"""
+        ini, _ = self.datas()
+        out = []
+        for dtxt, cod in parse_ajustes(self.ajustes):
+            partes = dtxt.split("/")
+            if len(partes) == 2:
+                d = date(ini.year, int(partes[1]), int(partes[0]))
+                if d < ini:
+                    d = date(ini.year + 1, d.month, d.day)
+            else:
+                d = parse_data(dtxt)
+            idx = (d - ini).days
+            if idx < 0 or idx > 45:
+                raise ValueError(f"Ajuste {dtxt} fora do cartão que começa em {fmt_data(ini)}")
+            out.append((idx, cod, fmt_data(d)))
+        return out
+
+
+@dataclass
+class Job:
+    periodo: str = ""                  # MM/AAAA usado em Gerar escala / Manutenção
+    planos: list[Plano] = field(default_factory=list)
+    funcionarios: list[Funcionario] = field(default_factory=list)
+
+    def __post_init__(self):
+        if not self.periodo:
+            hoje = date.today()
+            self.periodo = f"{hoje.month:02d}/{hoje.year}"
+
+    def plano(self, pid: str) -> Plano | None:
+        return next((p for p in self.planos if p.id == pid), None)
+
+    # ---- persistência
+    def to_dict(self) -> dict:
+        return {"periodo": self.periodo,
+                "planos": [asdict(p) for p in self.planos],
+                "funcionarios": [asdict(f) for f in self.funcionarios]}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Job":
+        pk = Plano.__dataclass_fields__.keys()
+        fk = Funcionario.__dataclass_fields__.keys()
+        return cls(periodo=d.get("periodo", ""),
+                   planos=[Plano(**{k: v for k, v in p.items() if k in pk}) for p in d.get("planos", [])],
+                   funcionarios=[Funcionario(**{k: v for k, v in f.items() if k in fk})
+                                 for f in d.get("funcionarios", [])])
+
+    def save(self, path: Path | None = None) -> Path:
+        path = path or data_dir() / "trabalho.json"
+        tmp = Path(str(path) + ".tmp")
+        tmp.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+        tmp.replace(path)
+        return path
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "Job":
+        path = path or data_dir() / "trabalho.json"
+        if path.exists():
+            try:
+                return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
+            except Exception:
+                pass
+        return cls()
+
+    def validar(self, etapas: set | None = None) -> list[str]:
+        erros = []
+        com_func = etapas is None or bool(etapas & {"funcionario", "gerar", "manutencao"})
+        if com_func and not re.match(r"^\d{2}/\d{4}$", self.periodo.strip()):
+            erros.append("Período deve estar no formato MM/AAAA (ex.: 12/2026).")
+        for p in self.planos:
+            try:
+                p.normalizar()
+            except ValueError as e:
+                erros.append(f"Horário '{p.nome}': {e}")
+        for f in (self.funcionarios if com_func else []):
+            if not f.codigo:
+                erros.append(f"Funcionário {f.nome or '?'}: falta o código do PcPonto.")
+            if not self.plano(f.plano_id):
+                erros.append(f"Funcionário {f.codigo}: horário não encontrado.")
+            try:
+                f.datas()
+                f.ajustes_resolvidos()
+            except ValueError as e:
+                erros.append(f"Funcionário {f.codigo}: {e}")
+        return erros
