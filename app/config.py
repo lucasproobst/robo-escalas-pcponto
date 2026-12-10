@@ -148,6 +148,7 @@ PADRAO = {
         "fechar_janelas_no_erro": True,
         "atualizar_auto": True,
         "funcionario_duplo_clique": True,
+        "usar_periodo_antigo": False,       # aba Horários (passos 13–14): desligado a pedido
         "quadro_pelo_funcionario": True,    # tutorial: 2 cliques na grade do funcionário, copia o quadro DELE
         "conferir_grade": True,             # lê a grade do funcionário na tela (OCR do Windows)
         "funcionario_modo": "principal",    # principal = pesquisa na tela principal e 2 cliques | menu   # a lista do menu Funcionários abre a edição com 2 cliques

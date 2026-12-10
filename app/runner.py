@@ -9,11 +9,11 @@ from model import Job, fmt_min
 ETAPAS = {
     "horario_dia": "Passo 1: cadastrar os horários por dia",
     "quadro":      "Passos 3–10: criar o quadro de horário (grade Seg–Sáb com o horário novo)",
-    "funcionario": "Passos 3–15 no funcionário: quadro dele (2 cliques na grade) e troca do horário",
+    "funcionario": "Funcionários: trocar o código no campo Horário e Salvar",
     "gerar":       "Passo 16: gerar escala",
     "manutencao":  "Passos 17–19: limpar dias antigos e ajustes de DSR na manutenção",
 }
-ETAPAS_PADRAO = {"horario_dia", "funcionario", "gerar", "manutencao"}
+ETAPAS_PADRAO = {"horario_dia", "funcionario"}
 FUNC = {"funcionario", "gerar", "manutencao"}
 
 
@@ -178,7 +178,7 @@ class Runner:
         self.log(f"── Funcionário {f.codigo or ''}{nome} → {p.faixa()}")
         try:
             if "funcionario" in self.etapas and "funcionario" not in f.etapa_ok:
-                per = f.periodo_antigo()
+                per = f.periodo_antigo() if self.cfg.data["opcoes"].get("usar_periodo_antigo", False) else None
                 alvo = f"quadro {p.cod_quadro}" if p.cod_quadro else "quadro dele com " + p.faixa()
                 self.passo(f"Funcionário {f.codigo or f.nome}: trocar para {alvo}"
                            + (f" (antigo até {per[1]})" if per else ""))

@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.13.1"
+VERSAO = "1.13.2"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -1427,7 +1427,8 @@ class App(ctk.CTk):
                      "fechar_janelas_no_erro": "Fechar janelas abertas após um erro",
                      "atualizar_auto": "Atualizar o robô sozinho (procura a cada 3 minutos)",
                      "funcionario_duplo_clique": "Funcionários: abrir a edição com dois cliques na lista",
-                     "conferir_grade": "Conferir a grade do funcionário na tela depois de salvar (leitura da tela)"}
+                     "conferir_grade": "Conferir a grade do funcionário na tela depois de salvar (leitura da tela)",
+                     "usar_periodo_antigo": "Preencher a aba Horários com o período antigo (passos 13–14)"}
         g = secao("Opções")
         self.cfg_switch = {}
         for k, r in rotulos_o.items():
