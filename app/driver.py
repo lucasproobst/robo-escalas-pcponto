@@ -1559,15 +1559,32 @@ class Driver:
         self.atual["funcionario"] = hf
         if ja_estava:
             self.log(f"  Passo 12 ✔ o campo Horário já estava com o quadro {quadro_novo}")
-        else:
+        elif self.cfg.data["opcoes"].get("horario_modo", "digitar") == "lupa":
             self.escolher_quadro_na_lupa(quadro_novo)               # passo 12
             self.log(f"  Passo 12 ✔ campo Horário trocado para o quadro {quadro_novo}")
+        else:
+            self.clicar("fu_aba_principal")                          # passo 12: digita o código + Enter
+            for tentativa in range(2):
+                self.preencher("fu_horario", quadro_novo, "{ENTER}")
+                self.espera(1.5)
+                self.avisos()
+                agora = self.ler_int("fu_horario")
+                if agora == quadro_novo:
+                    break
+            else:
+                self.print_tela("horario_errado")
+                self.fechar_descartando("funcionario", hf)
+                raise ErroBot(f"Digitei {quadro_novo} + Enter no campo Horário, mas ele ficou {agora}. Não salvei nada.")
+            self.log(f"  Passo 12 ✔ campo Horário = {quadro_novo} (digitado + Enter)")
         if self.horas_esperadas and self.cfg.o("conferir_grade"):  # confere ANTES de salvar
             ok, info = self.conferir_grade(self.horas_esperadas)
             if ok:
                 self.log(f"  ✔ grade conferida antes de salvar: {info}")
             elif ok is None:
                 self.log(f"  ⚠ {info}")
+            elif not self.cfg.data["opcoes"].get("grade_bloqueia", False):
+                self.print_tela("grade")
+                self.log(f"  ⚠ a leitura da grade não bateu ({info}); o campo Horário está certo, sigo")
             else:
                 self.print_tela("grade")
                 self.fechar_descartando("funcionario", hf)
