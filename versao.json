@@ -1,12 +1,12 @@
 {
-  "versao": "1.9.5",
-  "notas": "Mostra no log o que conseguiu ler de cada campo; 'Procurar atualização' reabre na hora; sem período antigo não precisa do quadro antigo.",
+  "versao": "1.10.0",
+  "notas": "Segue o tutorial na tela do funcionário: 2 cliques na grade de horários abrem o quadro DELE, o robô copia, coloca o horário novo (Seg–Sáb), salva e coloca o código novo no campo Horário. Cada funcionário mantém as configurações do quadro dele.",
   "arquivos": {
-    "app.py": "2b704c803ffc6b54e0e8da4937d74f7542b3e49f31dd12b9319df72fb37c8c4f",
+    "app.py": "6101af7564b03ac9e391d8ccaaf9ec95a08b6791153dbf8fbe1c71ecd1cae422",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
-    "config.py": "4a6886f3bc288d1605e4330e5c234ebde23a265fd8f9a7fa455f35633551f05e",
-    "driver.py": "a967fd96caecf03241db34f9c9d0288b69c4f560c1c502311f4ee067c5a53b62",
-    "runner.py": "41bedfbfe9c070c68f802fd0c4f7efab96ec6b8fe82e95add9c23d970d53d7a5",
+    "config.py": "c61d1a59b7eeef910116e8d07114fb0af977ffe10c0d79844fa8e0db03cb4376",
+    "driver.py": "5284aeb113c195510f96ebdb6f745b41ac91dbc6c4d35ec79bc06000aab31c22",
+    "runner.py": "34f7a7129385ef7c47076f14bed1d7ef334e546a8b2f6dd7c8b9ade3d5d357a1",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
 }

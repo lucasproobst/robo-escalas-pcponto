@@ -374,6 +374,8 @@ class Driver:
         self.cfg, self.log, self.ctl = cfg, log, controle
         self.meu_pid = __import__("os").getpid()
         self.horas_esperadas: list[str] = []
+        self.horas_quadro: tuple = ()
+        self.descricao_quadro = ""
         self.pid = None
         self.atual: dict[str, int] = {}
 
@@ -905,12 +907,16 @@ class Driver:
         lido = self.ler_int("qh_codigo")
         if lido is not None and lido != base:
             raise ErroBot(f"Não consegui abrir o quadro base {base} (o campo mostra {lido}).")
+        return self.copiar_quadro_aberto(base, horas, descricao)
+
+    def copiar_quadro_aberto(self, base: int | None, horas, descricao: str) -> int:
+        """Passos 4–10 com a tela do quadro já aberta: copiar, horário novo na Fixa (Seg→Sáb), salvar."""
         self.clicar("qh_copiar")
         self.espera(1.0)
         self.avisos()
         novo = self.ler_int("qh_codigo")
-        if novo == base:
-            raise ErroBot("A cópia do quadro não gerou código novo. Confira o botão copiar na calibração.")
+        if base and novo == base:
+            raise ErroBot("A cópia do quadro não gerou código novo. Confira o botão copiar.")
         self.clicar("qh_aba_fixa")
         for chave, valor in zip(("qh_seg_e1", "qh_seg_s1", "qh_seg_e2", "qh_seg_s2"), horas):
             self.clicar(chave)
@@ -1112,6 +1118,43 @@ class Driver:
             return None, "o leitor de tela não achou horários na grade (confira a calibração da grade)"
         return ok, "grade mostra " + " ".join(lidas)
 
+    def quadro_pela_grade(self, horas, descricao: str) -> tuple[int, int]:
+        """Passos 3–10 do tutorial a partir do cadastro do funcionário: dois cliques na grade de horários
+        abrem o quadro DELE; copia, coloca o horário novo, salva e volta. -> (quadro_antigo, quadro_novo)"""
+        hf = self.atual["funcionario"]
+        self.clicar("fu_aba_principal")
+        self.espera(0.6)
+        x1, y1 = self.xy("fu_grade_ini")
+        x2, y2 = self.xy("fu_grade_fim")
+        antes = set(candidatos(self.meu_pid, self.pid))
+        self.foco(hf)
+        self.log("    · dois cliques na grade de horários (abre o quadro do funcionário)")
+        self._mouse.double_click(coords=((x1 + x2) // 2, (y1 + y2) // 2 + 10))
+        hq = None
+        fim = time.time() + 12
+        while time.time() < fim and not hq:
+            novas = [w for w in candidatos(self.meu_pid, self.pid)
+                     if w not in antes and w != hf and classe(w) not in POPUPS and not eh_principal(w)]
+            hq = novas[0] if novas else procurar("quadro", self.meu_pid, self.pid, None, forte=True)
+            if hq == hf:
+                hq = None
+            if not hq:
+                self.espera(0.3)
+        if not hq:
+            self.print_tela("grade")
+            raise ErroBot("Dei dois cliques na grade de horários, mas a tela do quadro não abriu.")
+        self.atual["quadro"] = hq
+        self.espera(self.cfg.t("abrir_janela") + 1)
+        self.foco(hq)
+        antigo = self.ler_int("qh_codigo")
+        self.log(f"  quadro do funcionário aberto: {antigo}")
+        novo = self.copiar_quadro_aberto(antigo, horas, descricao)
+        self.log(f"  ✔ quadro novo dele: {novo} (cópia do {antigo} com {' '.join(h for h in horas if h)})")
+        self.atual["funcionario"] = hf
+        self.foco(hf)
+        self.espera(1.0)
+        return antigo, novo
+
     def _edicao_abriu(self, antes, excluir, timeout=15) -> int | None:
         classes = self.cfg.data.get("classes")
         fim = time.time() + timeout
@@ -1292,8 +1335,12 @@ class Driver:
                               f"(Cadastro de funcionários) para eu ter certeza de que é a pessoa certa.")
             self.log(f"  '{nome}' é o código {lido} no PcPonto")
             cod_func = lido
-        self.clicar("fu_aba_principal")
-        atual = self.ler_int("fu_horario")
+        if self.cfg.o("quadro_pelo_funcionario") and self.horas_esperadas:
+            antigo_lido, quadro_novo = self.quadro_pela_grade(self.horas_quadro, self.descricao_quadro)
+            atual = antigo_lido
+        else:
+            self.clicar("fu_aba_principal")
+            atual = self.ler_int("fu_horario")
         antigo = quadro_antigo if quadro_antigo else atual
         if not antigo and periodo_antigo:
             self.print_tela("quadro_atual")
@@ -1435,6 +1482,8 @@ class DriverSimulado:
         return self._n["es"]
 
     horas_esperadas: list = []
+    horas_quadro: tuple = ()
+    descricao_quadro = ""
 
     def criar_quadro_fixo(self, base, horas, descricao):
         self._p()

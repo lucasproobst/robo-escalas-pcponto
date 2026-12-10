@@ -9,11 +9,11 @@ from model import Job, fmt_min
 ETAPAS = {
     "horario_dia": "Passo 1: cadastrar os horários por dia",
     "quadro":      "Passos 3–10: criar o quadro de horário (grade Seg–Sáb com o horário novo)",
-    "funcionario": "Passos 11–15: trocar o quadro no cadastro do funcionário",
+    "funcionario": "Passos 3–15 no funcionário: quadro dele (2 cliques na grade) e troca do horário",
     "gerar":       "Passo 16: gerar escala",
     "manutencao":  "Passos 17–19: limpar dias antigos e ajustes de DSR na manutenção",
 }
-ETAPAS_PADRAO = {"horario_dia", "quadro", "funcionario"}
+ETAPAS_PADRAO = {"horario_dia", "funcionario"}
 FUNC = {"funcionario", "gerar", "manutencao"}
 
 
@@ -69,7 +69,7 @@ class Runner:
             for f in pend:
                 p = self.job.plano(f.plano_id)
                 self.progresso(feito, total, f"Funcionário {f.codigo or f.nome}")
-                if p.cod_quadro:
+                if p.cod_quadro or self.cfg.o("quadro_pelo_funcionario"):
                     self.processar(f, p)
                 else:
                     f.status, f.msg = "erro", "O horário não tem quadro de horário."
@@ -160,7 +160,8 @@ class Runner:
                 self.salvar()
             elif p.cod_quadro:
                 self.log(f"  quadro de horário: código {p.cod_quadro}")
-            elif self.etapas & FUNC and precisa_quadro and not p.cod_quadro:
+            elif self.etapas & FUNC and precisa_quadro and not p.cod_quadro \
+                    and not self.cfg.o("quadro_pelo_funcionario"):
                 raise ErroBot(f"O horário '{p.nome}' ainda não tem quadro. Marque a etapa de quadro "
                               f"ou informe o código do quadro existente.")
         except Parado:
@@ -174,13 +175,16 @@ class Runner:
 
     def processar(self, f, p):
         nome = f" {f.nome}" if f.nome else ""
-        self.log(f"── Funcionário {f.codigo or ''}{nome} → quadro {p.cod_quadro}")
+        self.log(f"── Funcionário {f.codigo or ''}{nome} → {p.faixa()}")
         try:
             if "funcionario" in self.etapas and "funcionario" not in f.etapa_ok:
                 per = f.periodo_antigo()
-                self.passo(f"Funcionário {f.codigo or f.nome}: trocar quadro para {p.cod_quadro}"
+                alvo = ("quadro dele com " + p.faixa()) if self.cfg.o("quadro_pelo_funcionario") else p.cod_quadro
+                self.passo(f"Funcionário {f.codigo or f.nome}: trocar para {alvo}"
                            + (f" (antigo até {per[1]})" if per else ""))
                 self.d.horas_esperadas = [h for h in (p.e1, p.s1, p.e2, p.s2) if h]
+                self.d.horas_quadro = (p.e1, p.s1, p.e2, p.s2)
+                self.d.descricao_quadro = p.nome
                 antigo, cod = self.d.trocar_quadro_funcionario(f.codigo, p.cod_quadro, f.quadro_antigo, per,
                                                                f.nome)
                 f.codigo = cod or f.codigo
