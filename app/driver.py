@@ -513,11 +513,51 @@ class Driver:
 
     CAMPOS_OCR = {"fu_codigo", "fu_nome", "fu_horario"}
 
+    def _clipboard(self, novo: str | None = None) -> str:
+        import win32clipboard
+        import win32con
+        for _ in range(5):
+            try:
+                win32clipboard.OpenClipboard()
+                break
+            except Exception:
+                time.sleep(0.1)
+        else:
+            return ""
+        try:
+            if novo is not None:
+                win32clipboard.EmptyClipboard()
+                win32clipboard.SetClipboardText(novo, win32con.CF_UNICODETEXT)
+                return novo
+            if win32clipboard.IsClipboardFormatAvailable(win32con.CF_UNICODETEXT):
+                return win32clipboard.GetClipboardData(win32con.CF_UNICODETEXT) or ""
+            return ""
+        finally:
+            win32clipboard.CloseClipboard()
+
+    def ler_copiando(self, chave: str) -> str:
+        """Lê um campo como uma pessoa: clica, seleciona tudo e copia (Ctrl+C). Não altera nada."""
+        try:
+            self._clipboard("\u2063")
+            self.clicar(chave)
+            self.teclas("{HOME}+{END}")
+            self.teclas("^c")
+            self.espera(0.3)
+            txt = self._clipboard()
+            self.teclas("{HOME}")
+            return "" if txt == "\u2063" else txt.strip()
+        except Exception:
+            return ""
+
     def ler(self, chave: str) -> str:
         x, y = self.xy(chave)
         h = hwnd_no_ponto(x, y)
         txt = texto_hwnd(h).strip() if h else ""
         eh_campo = bool(h) and re.search(r"edit|combo|memo", classe(h), re.I)
+        if chave in self.CAMPOS_OCR and (not eh_campo or not txt):
+            copiado = self.ler_copiando(chave)
+            if copiado:
+                return copiado
         if chave in self.CAMPOS_OCR and (not eh_campo or not txt):
             try:                                   # campo desenhado: lê o que aparece na tela
                 pal = ocr_palavras(x - 40, y - 13, x + 300, y + 13, escala=3)
