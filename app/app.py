@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.7.1"
+VERSAO = "1.7.2"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -926,6 +926,13 @@ class App(ctk.CTk):
         if real:
             if sys.platform != "win32":
                 messagebox.showerror(APP_NOME, "O modo real só funciona no Windows.")
+                return
+            obrig = [k for k in sorted(drv.Driver.OBRIGATORIOS) if "funcionario" in etapas
+                     and k in PONTOS and not self.cfg.calibrado(k)]
+            if obrig:
+                messagebox.showerror(APP_NOME, "Para mexer nos funcionários, calibre antes (tela Calibração):\n\n"
+                                     + "\n".join(f"• {JANELAS[PONTOS[k][0]]['nome']}: {PONTOS[k][1]}" for k in obrig)
+                                     + "\n\nSem isso o robô clicaria em lugares errados da tela principal.")
                 return
             faltam = [k for k in self._pontos_necessarios() if not self.cfg.calibrado(k)]
             if faltam and not messagebox.askyesno(

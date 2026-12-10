@@ -395,6 +395,9 @@ class Driver:
 
     def xy(self, chave: str) -> tuple[int, int]:
         janela = PONTOS[chave][0]
+        if chave in self.OBRIGATORIOS and not self.cfg.calibrado(chave):
+            raise ErroBot(f"Segurança: o ponto '{PONTOS[chave][1]}' ({JANELAS[janela]['nome']}) ainda não foi "
+                          f"calibrado. Não cliquei em nada. Calibre essa tela e rode de novo.")
         h = self.atual.get(janela)
         if h and not (user32.IsWindow(h) and user32.IsWindowVisible(h)):
             self.atual.pop(janela, None)
@@ -403,9 +406,15 @@ class Driver:
             h = self.achar(janela, timeout=3)
         return self.cfg.resolver(chave, ret(h))
 
+    OBRIGATORIOS = {"pr_pesquisar", "pr_primeiro_func", "fu_horario", "fu_codigo", "fu_nome", "fu_salvar",
+                    "fu_sair"}
+
     def clicar(self, chave: str, duplo=False):
         self.ctl.checkpoint()
         janela = PONTOS[chave][0]
+        if chave in self.OBRIGATORIOS and not self.cfg.calibrado(chave):
+            raise ErroBot(f"Segurança: o ponto '{PONTOS[chave][1]}' ({JANELAS[janela]['nome']}) ainda não foi "
+                          f"calibrado. Não cliquei em nada. Calibre essa tela e rode de novo.")
         h = self.atual.get(janela) or self.achar(janela, timeout=3)
         if janela != "principal" and eh_principal(h):
             self.atual.pop(janela, None)

@@ -1,11 +1,11 @@
 {
-  "versao": "1.7.1",
-  "notas": "Atualização à prova de dois robôs abertos ao mesmo tempo (corrige 'Permission denied').",
+  "versao": "1.7.2",
+  "notas": "Segurança: não mexe nos funcionários enquanto a tela principal e o cadastro do funcionário não estiverem calibrados.",
   "arquivos": {
-    "app.py": "3fb19f322ebc31b738ede20d2dcf292ea6face850db0b5e8dd28720e9c605961",
+    "app.py": "ec28a902a7c129695051f52a64993b65d56c2ee98d4864ee26290b7e995429bf",
     "model.py": "d1a59cee028e307545a383feab8dcfbb8792cf0874206beb4a36a499e0e478bc",
     "config.py": "d1d19cea4aa4b1a1e9a749bfb96a5f07a493c7ca271aa8394187a0919f89443b",
-    "driver.py": "63157b83583b036fa7e0a0f0b291ec76bd9781961a6fb8658066db0b1d0e9a35",
+    "driver.py": "56f3b388af21d977a9a87e328bb748a85eb987d1d0530681fadf1fa2a44e480e",
     "runner.py": "41bedfbfe9c070c68f802fd0c4f7efab96ec6b8fe82e95add9c23d970d53d7a5",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
