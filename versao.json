@@ -1,12 +1,12 @@
 {
-  "versao": "1.6.1",
-  "notas": "Atualizações chegam na hora (sem esperar o cache do GitHub).",
+  "versao": "1.7.0",
+  "notas": "Abre o funcionário com botão direito > Cadastro (igual ao tutorial), espera 5 s a tela carregar, cria o quadro de horário Seg–Sáb de cada horário, confere o campo Horário e lê a grade na tela para confirmar.",
   "arquivos": {
-    "app.py": "b2158d6849dc65fd4d6da4e4d3720ec636ea8a30abe7e327e8eeee3e49f83d46",
+    "app.py": "6f821db3408f672648a0e211abdb35633574e55dd3f997362b6faab481ba5aa6",
     "model.py": "d1a59cee028e307545a383feab8dcfbb8792cf0874206beb4a36a499e0e478bc",
-    "config.py": "2a19f4c5adcf0b32018debcb48327e8cbc935b73c61a6f2a8cd4c13186561bfd",
-    "driver.py": "bd3720d314f0b7513706f8863a16e24fa8f7a9eefce2a27098fc8969bdc1f13c",
-    "runner.py": "5e5ebb2781ce9029851bf66620d9ce3cad1f09e593e55a5f01894cc114405e03",
+    "config.py": "d1d19cea4aa4b1a1e9a749bfb96a5f07a493c7ca271aa8394187a0919f89443b",
+    "driver.py": "63157b83583b036fa7e0a0f0b291ec76bd9781961a6fb8658066db0b1d0e9a35",
+    "runner.py": "41bedfbfe9c070c68f802fd0c4f7efab96ec6b8fe82e95add9c23d970d53d7a5",
     "updater.py": "439c8d0c567faca04cdd9e217a1ef4ec58111c493de86512277392067ede6aad"
   }
 }

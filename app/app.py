@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.6.1"
+VERSAO = "1.7.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -112,6 +112,14 @@ class App(ctk.CTk):
         self.cfg = Config()
         self.job = Job.load()
         self._dados_iniciais()
+        if not self.cfg.data["opcoes"].get("fix_1_7"):
+            for f in self.job.funcionarios:
+                p = self.job.plano(f.plano_id)
+                if f.nome and p and f.codigo and f.codigo in (p.cod_horario_dia, p.cod_quadro):
+                    f.codigo, f.status, f.msg, f.etapa_ok = 0, "pendente", "", []
+            self.cfg.data["opcoes"]["fix_1_7"] = True
+            self.cfg.save()
+            self.job.save()
         if not self.cfg.data["opcoes"].get("reset_1_3"):     # pedido: recomeçar do zero (uma vez)
             for p in self.job.planos:
                 p.cod_horario_dia = p.cod_escala = p.cod_quadro = None
@@ -372,7 +380,7 @@ class App(ctk.CTk):
         f.pack(fill="x", padx=10, pady=4)
 
         self.p_av_var = tk.BooleanVar(value=False)
-        ctk.CTkSwitch(dir_, text="Também criar escala e quadro (opcional)", variable=self.p_av_var,
+        ctk.CTkSwitch(dir_, text="Folgas / escala / quadro existente (opcional)", variable=self.p_av_var,
                       command=self._mostra_avancado).pack(anchor="w", padx=10, pady=(14, 4))
         self.p_av = ctk.CTkFrame(dir_, fg_color=CARD2, corner_radius=10)
         ctk.CTkLabel(self.p_av, text="Folgas (DSR) da escala", text_color=TXT2, anchor="w").pack(
@@ -564,7 +572,7 @@ class App(ctk.CTk):
                       command=self._zera_status).pack(side="right")
         ctk.CTkButton(topo, text="Excluir", width=80, fg_color="#3A1F25", hover_color="#5A2A33",
                       command=self._exclui_funcs).pack(side="right", padx=6)
-        fr, self.tv_funcs = tabela(esq, [("cod", "Cód.", 45), ("nome", "Nome", 90), ("plano", "Horário novo", 140),
+        fr, self.tv_funcs = tabela(esq, [("cod", "Cód. func.", 70), ("nome", "Nome", 90), ("plano", "Horário novo", 200),
                                          ("antigo", "Q. antigo", 65), ("ini", "Início cartão", 85),
                                          ("vig", "Novo a partir", 85), ("st", "Status", 65),
                                          ("msg", "Observação", 150)])
@@ -628,7 +636,9 @@ class App(ctk.CTk):
         for i, f in enumerate(self.job.funcionarios):
             p = self.job.plano(f.plano_id)
             tv.insert("", "end", iid=str(i), tags=(f.status,),
-                      values=(f.codigo or "—", f.nome, p.faixa() if p else "?", f.quadro_antigo or "auto",
+                      values=(f.codigo or "—", f.nome,
+                              (f"{p.faixa()}  [cód. {p.cod_quadro or p.cod_horario_dia or '?'}]") if p else "?",
+                              f.quadro_antigo or "auto",
                               f.inicio_cartao, f.inicio_vigencia or f.inicio_cartao, f.status,
                               f.msg or (f"ajustes: {f.ajustes}" if f.ajustes else "")))
         self._atualiza_status()
@@ -851,14 +861,16 @@ class App(ctk.CTk):
         jan = {"principal"}
         if "horario_dia" in etapas:
             jan.add("horario_dia")
-        if "escala" in etapas:
-            jan |= {"escala", "quadro"}
+        if "quadro" in etapas:
+            jan.add("quadro")
+            if any(p.dsr_dias for p in self.job.planos):
+                jan.add("escala")
         for e in ("funcionario", "gerar", "manutencao"):
             if e in etapas:
                 jan.add(e)
         if "funcionario" in etapas and self.cfg.o("funcionario_modo") != "principal":
             jan.add("funcionario_busca")
-        pr_func = {"pr_pesquisar", "pr_primeiro_func"}
+        pr_func = {"pr_pesquisar", "pr_primeiro_func", "pr_item_cadastro"}
         return [k for k, v in PONTOS.items() if v[0] in jan and not k.startswith("mi_")
                 and (k not in pr_func or "funcionario" in etapas)]
 
@@ -1222,7 +1234,7 @@ class App(ctk.CTk):
                     return
                 self.cfg.data.setdefault("classes", {})[a["jan"]] = drv.classe(h)
             l, t, rr, b = drv.ret(h)
-            if not k.startswith("mi_") and not (l <= x <= rr and t <= y <= b):
+            if not (k.startswith("mi_") or k == "pr_item_cadastro") and not (l <= x <= rr and t <= y <= b):
                 a["fila"].insert(0, k)
                 self.ass_sub.configure(text="O mouse está fora da janela certa. Tente de novo.")
                 return
@@ -1295,6 +1307,7 @@ class App(ctk.CTk):
             return g
 
         rotulos_t = {"acao": "Espera após cada ação (s)", "abrir_janela": "Espera ao abrir janela (s)",
+                     "abrir_funcionario": "Espera a tela do funcionário (s)",
                      "salvar": "Espera após Salvar (s)", "digitar": "Pausa entre teclas (s)",
                      "timeout_janela": "Tempo máx. esperando janela (s)",
                      "timeout_gerar": "Tempo máx. do Gerar escala (s)"}
@@ -1314,7 +1327,8 @@ class App(ctk.CTk):
                      "parar_no_erro": "Parar tudo no primeiro erro",
                      "fechar_janelas_no_erro": "Fechar janelas abertas após um erro",
                      "atualizar_auto": "Atualizar o robô sozinho (procura a cada 3 minutos)",
-                     "funcionario_duplo_clique": "Funcionários: abrir a edição com dois cliques na lista"}
+                     "funcionario_duplo_clique": "Funcionários: abrir a edição com dois cliques na lista",
+                     "conferir_grade": "Conferir a grade do funcionário na tela depois de salvar (leitura da tela)"}
         g = secao("Opções")
         self.cfg_switch = {}
         for k, r in rotulos_o.items():
@@ -1429,9 +1443,11 @@ AJUDA = """PRIMEIRA VEZ (uma vez só)
    Dica: deixe o PcPonto sempre do mesmo tamanho (de preferência maximizado) quando for usar o robô.
    Na janela "PcPonto (janela principal)" calibre também os ITENS dos menus: clique no menu
    (ex.: Cadastros) para abri-lo, pare o mouse sobre o item pedido e aperte F8.
-   Para trocar o horário do funcionário: na janela principal calibre o campo "Pesquisar" e o 1º
-   funcionário da lista (onde se dá os dois cliques); depois calibre "Cadastro de funcionários
-   (edição)" com a tela de edição aberta. O robô confere o NOME antes de alterar.
+   Para trocar o horário do funcionário: na janela principal calibre o campo "Pesquisar", o NOME do
+   funcionário na lista e o item "Cadastro" do menu do botão direito (clique com o botão direito no
+   nome, pare o mouse em "Cadastro" e aperte F8). Depois calibre "Cadastro de funcionários (edição)"
+   com a tela aberta, incluindo os dois cantos da grade de horários. O robô confere o NOME antes de
+   alterar e lê a grade na tela depois de salvar.
 3. Rode primeiro em "Passo a passo" com 1 funcionário de teste e confira no PcPonto.
 
 NO DIA A DIA

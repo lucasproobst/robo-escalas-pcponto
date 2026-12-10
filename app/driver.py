@@ -260,6 +260,58 @@ else:  # permite importar no Linux (modo simulação / testes)
 
 
 VK_F8, VK_F9, VK_F10 = 0x77, 0x78, 0x79
+
+_HORA_OCR = re.compile(r"(?<!\d)([01]?\d|2[0-3])\s*[:.;,]\s*([0-5]\d)(?!\d)")
+
+
+def horas_no_texto(txt: str) -> list[str]:
+    """'Seg 06:30 10:30 11.30 14 :50' -> ['06:30', '10:30', '11:30', '14:50']"""
+    return [f"{int(h):02d}:{m}" for h, m in _HORA_OCR.findall(txt or "")]
+
+
+def conferir_horas(txt: str, esperado: list[str]) -> tuple[bool, list[str]]:
+    """A grade confere se cada horário esperado aparece em quase todas as linhas lidas."""
+    linhas = [horas_no_texto(l) for l in (txt or "").splitlines()]
+    linhas = [l for l in linhas if l]
+    if not linhas:
+        return False, []
+    boas = [l for l in linhas if all(h in l for h in esperado)]
+    lidas = sorted({h for l in linhas for h in l})
+    return len(boas) >= max(1, len(linhas) - 1), lidas
+
+
+_PS_OCR = r"""
+param([string]$path)
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+$stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$bmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+$res = Await ($eng.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+foreach ($l in $res.Lines) { Write-Output $l.Text }
+"""
+
+
+def ocr_regiao(x1: int, y1: int, x2: int, y2: int) -> str:
+    """Lê o texto de um pedaço da tela com o OCR do próprio Windows (sem instalar nada)."""
+    import subprocess
+    from PIL import Image, ImageGrab, ImageOps
+    pasta = data_dir() / "logs"
+    img = ImageGrab.grab(bbox=(min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)), all_screens=True)
+    img = ImageOps.grayscale(img).resize((img.width * 3, img.height * 3), Image.LANCZOS)
+    png = pasta / "ocr_grade.png"
+    img.save(png)
+    ps1 = pasta / "ocr.ps1"
+    ps1.write_text(_PS_OCR, encoding="utf-8-sig")
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1), str(png)],
+                       capture_output=True, text=True, timeout=40, creationflags=0x08000000)
+    return r.stdout
 _ESPECIAIS = re.compile(r"([{}+^%~()])")
 
 
@@ -276,6 +328,7 @@ class Driver:
         self._kb, self._mouse = keyboard, mouse
         self.cfg, self.log, self.ctl = cfg, log, controle
         self.meu_pid = __import__("os").getpid()
+        self.horas_esperadas: list[str] = []
         self.pid = None
         self.atual: dict[str, int] = {}
 
@@ -721,7 +774,58 @@ class Driver:
         self.fechar("quadro", "qh_sair")
         return novo
 
-    def _edicao_abriu(self, antes, excluir, timeout=6) -> int | None:
+    def criar_quadro_fixo(self, base: int, horas: tuple[str, str, str, str], descricao: str) -> int:
+        """Quadro de horário só com a aba Fixa: copia o quadro base, coloca o horário novo na segunda
+        e usa 'Copiar horários > De segunda à sábado'. Folgas/escala ficam por conta do usuário."""
+        self.abrir("quadro")
+        self.preencher("qh_codigo", base, self.cfg.k("carregar_codigo"))
+        self.espera(1.0)
+        self.avisos()
+        lido = self.ler_int("qh_codigo")
+        if lido is not None and lido != base:
+            raise ErroBot(f"Não consegui abrir o quadro base {base} (o campo mostra {lido}).")
+        self.clicar("qh_copiar")
+        self.espera(1.0)
+        self.avisos()
+        novo = self.ler_int("qh_codigo")
+        if novo == base:
+            raise ErroBot("A cópia do quadro não gerou código novo. Confira o botão copiar na calibração.")
+        self.clicar("qh_aba_fixa")
+        for chave, valor in zip(("qh_seg_e1", "qh_seg_s1", "qh_seg_e2", "qh_seg_s2"), horas):
+            self.clicar(chave)
+            self.teclas(self.cfg.k("qh_apagar_celula"))
+            if valor:
+                self.digitar(valor)
+            self.teclas("{TAB}")
+        self.clicar("qh_copiar_seta")
+        self.espera(0.4)
+        self.teclas(self.cfg.k("qh_menu_seg_a_sab"))
+        self.avisos(esperar=0.4)
+        if descricao:
+            self.preencher("qh_descricao", descricao[:60])
+        self.salvar("qh_salvar")
+        novo = self.ler_int("qh_codigo") or novo
+        if not novo:
+            raise ErroBot("Não consegui ler o código do quadro novo.")
+        self.fechar("quadro", "qh_sair")
+        return novo
+
+    def conferir_grade(self, horas: list[str]) -> tuple[bool | None, str]:
+        """Lê a grade Seg–Sáb do cadastro do funcionário na tela e compara com o horário novo."""
+        try:
+            self.clicar("fu_aba_principal")
+            self.espera(0.8)
+            x1, y1 = self.xy("fu_grade_ini")
+            x2, y2 = self.xy("fu_grade_fim")
+            txt = ocr_regiao(x1, y1, x2, y2)
+        except Exception as e:
+            return None, f"não consegui ler a grade ({e})"
+        ok, lidas = conferir_horas(txt, [h for h in horas if h])
+        if not lidas:
+            return None, "o leitor de tela não achou horários na grade (confira a calibração da grade)"
+        return ok, "grade mostra " + " ".join(lidas)
+
+    def _edicao_abriu(self, antes, excluir, timeout=15) -> int | None:
         classes = self.cfg.data.get("classes")
         fim = time.time() + timeout
         while time.time() < fim:
@@ -736,8 +840,13 @@ class Driver:
                 if not titulo(h):
                     self.cfg.data.setdefault("classes", {})["funcionario"] = classe(h)
                     self.cfg.save()
-                self.espera(self.cfg.t("abrir_janela"))
+                espera = float(self.cfg.data["tempos"].get("abrir_funcionario", 5))
+                self.log(f"  esperando a tela do funcionário carregar ({espera:.0f}s)")
+                self.espera(espera * float(self.cfg.data["tempos"].get("velocidade", 1)))
                 self.foco(h)
+                fim2 = time.time() + 10          # e espera os campos aparecerem preenchidos
+                while time.time() < fim2 and not self.ler_int("fu_codigo"):
+                    self.espera(0.5)
                 return h
             self.espera(0.25)
         return None
@@ -749,20 +858,28 @@ class Driver:
         self.preencher("pr_pesquisar", busca, "{ENTER}")
         self.espera(1.5)
         self.avisos()
-        for tentativa in ("dois cliques", "botão direito > Cadastro", "Enter"):
+        for tentativa in ("botão direito > Cadastro", "dois cliques", "Enter"):
             antes = set(candidatos(self.meu_pid, self.pid))
             self.foco(principal)
             x, y = self.xy("pr_primeiro_func")
             if tentativa == "dois cliques":
-                self.log("    · dois cliques no 1º funcionário da lista")
+                self.log("    · dois cliques no nome do funcionário")
                 self._mouse.double_click(coords=(x, y))
             elif tentativa == "Enter":
                 self._mouse.click(coords=(x, y))
                 self.teclas("{ENTER}")
             else:
+                self.log("    · botão direito no nome do funcionário")
+                self._mouse.click(coords=(x, y))
+                self.espera(0.3)
                 self._mouse.click(button="right", coords=(x, y))
-                self.espera(0.5)
-                self.teclas("{DOWN}{DOWN}{ENTER}")
+                self.espera(0.8)
+                if self.cfg.calibrado("pr_item_cadastro"):
+                    self.log("    · item 'Cadastro' do menu")
+                    xi, yi = self.xy("pr_item_cadastro")
+                    self._mouse.click(coords=(xi, yi))
+                else:
+                    self.teclas(self.cfg.k("pr_menu_cadastro"))
             h = self._edicao_abriu(antes, {principal})
             if h:
                 self.log(f"  edição de '{busca}' aberta ({tentativa})")
@@ -858,6 +975,9 @@ class Driver:
         if not cod_func:
             if not lido:
                 raise ErroBot(f"Abri a edição de '{nome}' mas não consegui ler o código dele.")
+            if not (nome and self.ler("fu_nome")):
+                raise ErroBot(f"Não consegui conferir o nome de '{nome}' na tela. Calibre o campo Nome "
+                              f"(Cadastro de funcionários) para eu ter certeza de que é a pessoa certa.")
             self.log(f"  '{nome}' é o código {lido} no PcPonto")
             cod_func = lido
         self.clicar("fu_aba_principal")
@@ -868,7 +988,15 @@ class Driver:
         if antigo == quadro_novo:
             raise ErroBot(f"O funcionário já está no quadro {quadro_novo}. Informe o quadro antigo manualmente.")
         self.log(f"  quadro atual: {atual}  ->  novo: {quadro_novo}")
-        self.preencher("fu_horario", quadro_novo, "{TAB}")          # passo 12
+        for tentativa in range(2):                                  # passo 12
+            self.preencher("fu_horario", quadro_novo, "{TAB}")
+            self.espera(0.8)
+            self.avisos()
+            if self.ler_int("fu_horario") == quadro_novo:
+                break
+        else:
+            raise ErroBot(f"Digitei {quadro_novo} no campo Horário, mas ele mostra "
+                          f"{self.ler_int('fu_horario')}. Não salvei. Confira a calibração do campo Horário.")
         if periodo_antigo:                                          # passos 13-14
             self.clicar("fu_aba_horarios")
             self.clicar("fu_hor_linha1")
@@ -888,7 +1016,23 @@ class Driver:
             self.teclas(prox)
             self.digitar(str(antigo))
             self.teclas(prox)
+        if periodo_antigo:
+            self.clicar("fu_aba_principal")
         self.salvar("fu_salvar")                                     # passo 15
+        self.espera(1.0)
+        depois = self.ler_int("fu_horario")
+        if depois is not None and depois != quadro_novo:
+            raise ErroBot(f"Salvei, mas o campo Horário mostra {depois} em vez de {quadro_novo}. Confira no PcPonto.")
+        self.log(f"  ✔ conferido: campo Horário = {quadro_novo}")
+        if self.horas_esperadas and self.cfg.o("conferir_grade"):
+            ok, info = self.conferir_grade(self.horas_esperadas)
+            if ok:
+                self.log(f"  ✔ grade conferida: {info}")
+            elif ok is None:
+                self.log(f"  ⚠ {info}")
+            else:
+                self.print_tela("grade")
+                raise ErroBot(f"A grade do funcionário não bate com {' '.join(self.horas_esperadas)}: {info}.")
         self.fechar("funcionario", "fu_sair")
         return antigo, cod_func
 
@@ -974,6 +1118,15 @@ class DriverSimulado:
         self._n["es"] += 1
         self.log(f"  [sim] Cadastros > Escalas > Novo > Inserir semana > {codigos_dia} > Salvar")
         return self._n["es"]
+
+    horas_esperadas: list = []
+
+    def criar_quadro_fixo(self, base, horas, descricao):
+        self._p()
+        self._n["qh"] += 1
+        self.log(f"  [sim] Quadro {base} > copiar > Fixa Seg = {' '.join(h for h in horas if h)} > "
+                 f"Copiar horários Seg→Sáb > Salvar")
+        return self._n["qh"]
 
     def criar_quadro(self, base, cod_escala, descricao):
         self._p()

@@ -46,7 +46,8 @@ PONTOS = {
     # pare o mouse sobre o item e aperte F8
     # Lista de funcionários da tela principal (onde se dá 2 cliques no funcionário)
     "pr_pesquisar":       ("principal", "Campo 'Pesquisar' (embaixo dos Filtros, à esquerda)", 0.061, 0.521),
-    "pr_primeiro_func":   ("principal", "1º funcionário da lista (área branca da tela principal)", 0.218, 0.137),
+    "pr_primeiro_func":   ("principal", "Nome do funcionário na lista (área branca da tela principal)", 0.218, 0.137),
+    "pr_item_cadastro":   ("principal", "Item 'Cadastro' do menu do BOTÃO DIREITO (abra o menu e pare em cima)", 0.25, 0.19),
     "mi_funcionario":     ("principal", "Item 'Funcionários' (dentro do menu Cadastros aberto)", 0.13, 0.42),
     "mi_quadro":          ("principal", "Item 'Quadro de horários' (dentro do menu Cadastros aberto)", 0.13, 0.45),
     "mi_horario_dia":     ("principal", "Item 'Horários por dia' (dentro do menu Cadastros aberto)", 0.13, 0.48),
@@ -94,6 +95,8 @@ PONTOS = {
     "fu_horario":         ("funcionario", "Campo 'Horário' (código do quadro)", 0.607, 0.256),
     "fu_aba_horarios":    ("funcionario", "Aba 'Horários'", 0.627, 0.129),
     "fu_hor_linha1":      ("funcionario", "Aba Horários – 1ª linha, coluna 'Data inicial'", 0.133, 0.204),
+    "fu_grade_ini":       ("funcionario", "Grade de horários – canto de CIMA à ESQUERDA (no 'Dia')", 0.532, 0.297),
+    "fu_grade_fim":       ("funcionario", "Grade de horários – canto de BAIXO à DIREITA (último 'Total')", 0.819, 0.542),
     "fu_salvar":          ("funcionario", "Botão Salvar", 0.711, 0.954),
     "fu_sair":            ("funcionario", "Botão Sair", 0.932, 0.954),
 
@@ -117,6 +120,7 @@ PADRAO = {
         "velocidade": 1.0,        # multiplica todas as esperas (2.0 = 2x mais devagar)
         "acao": 0.35,             # depois de cada clique/tecla
         "abrir_janela": 1.5,      # depois que uma janela abre
+        "abrir_funcionario": 5,   # a tela do funcionário demora para carregar
         "salvar": 1.5,            # depois de clicar em Salvar
         "digitar": 0.03,          # entre teclas
         "timeout_janela": 15,     # máximo esperando uma janela aparecer
@@ -134,6 +138,7 @@ PADRAO = {
         "fechar_janelas_no_erro": True,
         "atualizar_auto": True,
         "funcionario_duplo_clique": True,
+        "conferir_grade": True,             # lê a grade do funcionário na tela (OCR do Windows)
         "funcionario_modo": "principal",    # principal = pesquisa na tela principal e 2 cliques | menu   # a lista do menu Funcionários abre a edição com 2 cliques
     },
     "teclas": {
@@ -147,6 +152,7 @@ PADRAO = {
         "mc_apagar_e_descer": "{DELETE}{DOWN}",
         "mc_inicio_grade": "^{HOME}",
         "fechar_janela": "{ESC}",
+        "pr_menu_cadastro": "{DOWN}{DOWN}{ENTER}",   # no menu do botão direito: Exibir, Cadastro...
     },
     "classes": {},    # classe de cada tela (aprendida), para telas sem título
     "pontos": {},     # calibrações do usuário: chave -> {"px":..,"py":..} ou {"fx":..,"fy":..}

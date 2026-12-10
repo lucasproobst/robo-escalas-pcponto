@@ -8,12 +8,12 @@ from model import Job, fmt_min
 
 ETAPAS = {
     "horario_dia": "Passo 1: cadastrar os horários por dia",
-    "escala":      "Passos 3–10: criar escala e quadro (precisa das folgas)",
+    "quadro":      "Passos 3–10: criar o quadro de horário (grade Seg–Sáb com o horário novo)",
     "funcionario": "Passos 11–15: trocar o quadro no cadastro do funcionário",
     "gerar":       "Passo 16: gerar escala",
     "manutencao":  "Passos 17–19: limpar dias antigos e ajustes de DSR na manutenção",
 }
-ETAPAS_PADRAO = {"horario_dia"}
+ETAPAS_PADRAO = {"horario_dia", "quadro", "funcionario"}
 FUNC = {"funcionario", "gerar", "manutencao"}
 
 
@@ -41,7 +41,7 @@ class Runner:
                      "'Criar a partir dos horários' (ou adicione os códigos).")
             return "nada"
         pend = [f for f in self.job.funcionarios if f.status != "ok"] if com_func else []
-        ids = [p.id for p in self.job.planos] if self.etapas & {"horario_dia", "escala"} else []
+        ids = [p.id for p in self.job.planos] if self.etapas & {"horario_dia", "quadro"} else []
         for f in pend:
             if f.plano_id not in ids:
                 ids.append(f.plano_id)
@@ -74,8 +74,7 @@ class Runner:
                 else:
                     f.status, f.msg = "erro", "O horário não tem quadro de horário."
                     self.log(f"✖ {f.nome or f.codigo}: o horário {p.faixa()} não tem QUADRO. O campo Horário do "
-                             f"funcionário recebe o código do quadro: marque 'Passos 3–10' (precisa das folgas) "
-                             f"ou informe o quadro existente na tela Horários (opções de escala e quadro).")
+                             f"funcionário recebe o código do quadro: marque 'Passos 3–10' para o robô criar.")
                     self.erros += 1
                 self.salvar()
                 feito += 1
@@ -135,26 +134,34 @@ class Runner:
                 self.salvar()
             elif p.cod_horario_dia:
                 self.log(f"  já cadastrado antes (código {p.cod_horario_dia})")
-            if "escala" in self.etapas and not p.dsr_dias and not p.cod_quadro and not precisa_quadro:
-                self.log("  sem folgas marcadas – pulei escala e quadro deste horário")
-            elif "escala" in self.etapas:
-                if not p.cod_horario_dia:
-                    raise ErroBot("Cadastre o horário por dia primeiro (ou informe o código dele).")
-                if not p.dsr_dias:
-                    raise ErroBot("Para criar escala, marque os dias de folga (DSR) do horário.")
-                if not p.cod_escala:
-                    cods = p.codigos_escala(p.cod_horario_dia)
-                    self.passo(f"Criar escala semanal {cods} (Dom→Sáb)")
-                    p.cod_escala = self._tentar("escala", self.d.criar_escala, cods)
-                    self.log(f"  ✔ escala criada: código {p.cod_escala}")
-                    self.salvar()
-                if not p.cod_quadro:
+            if "quadro" in self.etapas and not p.cod_quadro:
+                igual = next((o for o in self.job.planos if o is not p and o.cod_quadro and not o.dsr_dias
+                              and not p.dsr_dias and (o.e1, o.s1, o.e2, o.s2) == (p.e1, p.s1, p.e2, p.s2)), None)
+                if igual:
+                    p.cod_quadro = igual.cod_quadro
+                    self.log(f"  = mesmo quadro já criado (código {p.cod_quadro})")
+                elif not p.dsr_dias:
+                    self.passo(f"Criar quadro de horário Seg–Sáb {p.faixa()} (copiando o quadro {p.quadro_base})")
+                    p.cod_quadro = self._tentar("quadro", self.d.criar_quadro_fixo, p.quadro_base,
+                                                (p.e1, p.s1, p.e2, p.s2), p.nome)
+                    self.log(f"  ✔ quadro de horário criado: código {p.cod_quadro}")
+                else:
+                    if not p.cod_horario_dia:
+                        raise ErroBot("Cadastre o horário por dia primeiro (ou informe o código dele).")
+                    if not p.cod_escala:
+                        cods = p.codigos_escala(p.cod_horario_dia)
+                        self.passo(f"Criar escala semanal {cods} (Dom→Sáb)")
+                        p.cod_escala = self._tentar("escala", self.d.criar_escala, cods)
+                        self.log(f"  ✔ escala criada: código {p.cod_escala}")
+                        self.salvar()
                     self.passo(f"Copiar quadro {p.quadro_base} e ligar à escala {p.cod_escala}")
                     p.cod_quadro = self._tentar("quadro", self.d.criar_quadro, p.quadro_base, p.cod_escala, p.nome)
                     self.log(f"  ✔ quadro de horário criado: código {p.cod_quadro}")
-                    self.salvar()
+                self.salvar()
+            elif p.cod_quadro:
+                self.log(f"  quadro de horário: código {p.cod_quadro}")
             elif self.etapas & FUNC and precisa_quadro and not p.cod_quadro:
-                raise ErroBot(f"O horário '{p.nome}' ainda não tem quadro. Marque a etapa de escala/quadro "
+                raise ErroBot(f"O horário '{p.nome}' ainda não tem quadro. Marque a etapa de quadro "
                               f"ou informe o código do quadro existente.")
         except Parado:
             raise
@@ -173,6 +180,7 @@ class Runner:
                 per = f.periodo_antigo()
                 self.passo(f"Funcionário {f.codigo or f.nome}: trocar quadro para {p.cod_quadro}"
                            + (f" (antigo até {per[1]})" if per else ""))
+                self.d.horas_esperadas = [h for h in (p.e1, p.s1, p.e2, p.s2) if h]
                 antigo, cod = self.d.trocar_quadro_funcionario(f.codigo, p.cod_quadro, f.quadro_antigo, per,
                                                                f.nome)
                 f.codigo = cod or f.codigo
@@ -195,7 +203,7 @@ class Runner:
                                + (f", {len(aj)} ajuste(s)" if aj else "") + ")")
                     self.d.manutencao(f.codigo, self.job.periodo, dias, aj)
                 f.etapa_ok.append("manutencao")
-            faltam = [e for e in ("funcionario", "gerar", "manutencao") if e not in f.etapa_ok]
+            faltam = [e for e in ("funcionario", "gerar", "manutencao") if e in self.etapas and e not in f.etapa_ok]
             f.status = "ok" if not faltam else "parcial"
             f.msg = "" if not faltam else "Falta: " + ", ".join(faltam)
             self.log(f"  ✔ funcionário {f.codigo} {f.nome}: {f.status}")
