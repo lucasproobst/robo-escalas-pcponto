@@ -951,17 +951,68 @@ class Driver:
                 return True
         return False
 
+    @staticmethod
+    def _norm(t: str) -> str:
+        import unicodedata
+        t = "".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if unicodedata.category(c) != "Mn")
+        t = t.translate(str.maketrans({"0": "o", "1": "i", "|": "i", "l": "i", "5": "s", "8": "b"}))
+        return re.sub(r"[^a-z]", "", t)
+
+    def _parece(self, palavra: str, alvo: str) -> bool:
+        import difflib
+        p, a = self._norm(palavra), self._norm(alvo)
+        if len(p) < 3 or len(a) < 3:
+            return False
+        return p == a or (len(a) >= 4 and (p.startswith(a[:4]) or a.startswith(p) and len(p) >= 4)) or \
+            difflib.SequenceMatcher(None, p, a).ratio() >= 0.75
+
+    def _lista_principal(self, principal: int) -> int | None:
+        """A lista de funcionários da tela principal (o maior controle de lista/árvore)."""
+        melhor, area = None, 0
+        for c in filhos(principal):
+            if not user32.IsWindowVisible(c):
+                continue
+            if re.search(r"tree|list|grid|virtual", classe(c), re.I):
+                l, t, r, b = ret(c)
+                if (r - l) * (b - t) > area:
+                    melhor, area = c, (r - l) * (b - t)
+        return melhor
+
     def achar_nome_na_lista(self, principal: int, busca: str) -> tuple[int, int] | None:
         """Depois de pesquisar, lê a tela principal e acha o nome do funcionário na lista."""
-        import unicodedata
-
-        def norm(t):
-            return "".join(c for c in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(c) != "Mn")
-        alvo = norm(busca.split()[0]) if not busca.isdigit() else busca
-        px, py = self.xy("pr_pesquisar") if self.cfg.calibrado("pr_pesquisar") else (-999, -999)
-        achados = [(x, y) for txt, x, y, _, _, _ in self._ler_tela(principal)
-                   if norm(txt).strip(".,:") == alvo and not (abs(y - py) < 15 and abs(x - px) < 250)]
-        return min(achados, key=lambda p: (p[1], p[0])) if achados else None
+        partes = [p for p in busca.split() if len(p) >= 3]
+        if not partes or busca.isdigit():
+            alvos = [busca]
+        else:
+            alvos = partes[:2]
+        lista = self._lista_principal(principal)
+        for tentativa in range(3):
+            if lista:
+                l, t, r, b = ret(lista)
+                self.foco(principal)
+                pal = ocr_palavras(l, t, r, b)
+            else:
+                pal = self._ler_tela(principal)
+            achados = []
+            for txt, x, y, _, _, _ in pal:
+                alvo_ok = any(self._parece(txt, a) for a in alvos) if not busca.isdigit() else txt.strip() == busca
+                if not alvo_ok:
+                    continue
+                h = hwnd_no_ponto(x, y)
+                if h and "edit" in classe(h).lower():
+                    continue                      # é o próprio campo Pesquisar
+                achados.append((x, y))
+            if achados:
+                return min(achados, key=lambda p: (p[1], p[0]))
+            if tentativa == 0:
+                lidas = [p[0] for p in pal if re.search(r"[A-Za-z]{3}", p[0])][:20]
+                self.log(f"  (li na lista: {' '.join(lidas) or 'nada'})")
+            self.espera(1.2)
+        if lista:                                 # plano B: 1º item da lista
+            l, t, r, b = ret(lista)
+            self.log("  não li o nome; usando o 1º item da lista (o robô confere o nome depois)")
+            return l + 70, t + 10
+        return None
 
     def clicar_cadastro_no_menu(self, x: int, y: int) -> bool:
         for txt, cx, cy, _, _, _ in ocr_palavras(x - 40, y - 60, x + 420, y + 480):
