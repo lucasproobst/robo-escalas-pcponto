@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.4",
-  "notas": "Tela do funcionário: lê Código, Nome e Horário como uma pessoa (clica, seleciona e copia), para conseguir ler o quadro atual e conferir o novo.",
+  "versao": "1.9.5",
+  "notas": "Mostra no log o que conseguiu ler de cada campo; 'Procurar atualização' reabre na hora; sem período antigo não precisa do quadro antigo.",
   "arquivos": {
-    "app.py": "4dc0e19c74453fa815c890037f6195df5ffe6bf80e597f73ae1f852dafd309e4",
+    "app.py": "2b704c803ffc6b54e0e8da4937d74f7542b3e49f31dd12b9319df72fb37c8c4f",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "4a6886f3bc288d1605e4330e5c234ebde23a265fd8f9a7fa455f35633551f05e",
-    "driver.py": "16e21a354542459dfcf770ae3bcbd5d10633f3c36c5bfda14699e8f3b86a1780",
+    "driver.py": "a967fd96caecf03241db34f9c9d0288b69c4f560c1c502311f4ee067c5a53b62",
     "runner.py": "41bedfbfe9c070c68f802fd0c4f7efab96ec6b8fe82e95add9c23d970d53d7a5",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }

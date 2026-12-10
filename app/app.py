@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.9.4"
+VERSAO = "1.9.5"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -254,6 +254,7 @@ class App(ctk.CTk):
             pass
 
     def _checar_atualizacao(self, manual=True):
+        self._upd_manual = manual
         if self._verificando:
             if manual:
                 messagebox.showinfo(APP_NOME, "Já estou procurando atualização agora. Aguarde um instante.")
@@ -1162,7 +1163,11 @@ class App(ctk.CTk):
                 elif tipo == "upd_ok":
                     self._verificando = False
                     ver, notas, arqs = val
-                    if arqs:
+                    if arqs and getattr(self, "_upd_manual", False) and not self.rodando:
+                        self._upd_pendente = (ver, notas)
+                        if messagebox.askyesno(APP_NOME, f"Versão {ver} baixada.\n\n{notas}\n\nReabrir agora?"):
+                            self._reiniciar_silencioso()
+                    elif arqs:
                         self._upd_pendente = (ver, notas)
                         if self.rodando:
                             self._toast(f"Versão {ver} baixada. Entra sozinha quando esta execução terminar.",

@@ -554,17 +554,19 @@ class Driver:
         h = hwnd_no_ponto(x, y)
         txt = texto_hwnd(h).strip() if h else ""
         eh_campo = bool(h) and re.search(r"edit|combo|memo", classe(h), re.I)
-        if chave in self.CAMPOS_OCR and (not eh_campo or not txt):
-            copiado = self.ler_copiando(chave)
-            if copiado:
-                return copiado
-        if chave in self.CAMPOS_OCR and (not eh_campo or not txt):
+        if chave not in self.CAMPOS_OCR or (eh_campo and txt):
+            return txt
+        copiado = self.ler_copiando(chave)
+        tela = ""
+        if not copiado:
             try:                                   # campo desenhado: lê o que aparece na tela
                 pal = ocr_palavras(x - 40, y - 13, x + 300, y + 13, escala=3)
-                txt = " ".join(p[0] for p in sorted(pal, key=lambda p: p[1])).strip()
-            except Exception:
-                pass
-        return txt
+                tela = " ".join(p[0] for p in sorted(pal, key=lambda p: p[1])).strip()
+            except Exception as e:
+                tela = f"<erro {e}>"
+        self.log(f"    (lendo {PONTOS[chave][1]}: controle={classe(h) if h else '-'} texto='{txt}' "
+                 f"copiado='{copiado}' tela='{tela}')")
+        return copiado or (tela if not tela.startswith("<erro") else "") or txt
 
     def ler_int(self, chave: str) -> int | None:
         m = re.search(r"\d+", self.ler(chave))
@@ -1293,9 +1295,12 @@ class Driver:
         self.clicar("fu_aba_principal")
         atual = self.ler_int("fu_horario")
         antigo = quadro_antigo if quadro_antigo else atual
-        if not antigo:
-            raise ErroBot("Não consegui ler o quadro atual. Informe o 'quadro antigo' do funcionário.")
-        if antigo == quadro_novo:
+        if not antigo and periodo_antigo:
+            self.print_tela("quadro_atual")
+            raise ErroBot("Não consegui ler o número do campo Horário (quadro atual). Na tela Funcionários, "
+                          "preencha 'Quadro antigo' desse funcionário e salve – ou use o mesmo dia em "
+                          "'1º dia do cartão' e 'Novo a partir' para não precisar do quadro antigo.")
+        if antigo and antigo == quadro_novo:
             raise ErroBot(f"O funcionário já está no quadro {quadro_novo}. Informe o quadro antigo manualmente.")
         self.log(f"  quadro atual: {atual}  ->  novo: {quadro_novo}")
         for tentativa in range(2):                                  # passo 12
