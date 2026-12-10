@@ -463,7 +463,9 @@ class Driver:
         except Exception as e:
             self.log(f"  (não consegui ler a tela: {e})")
 
-    OBRIGATORIOS = {"pr_pesquisar", "fu_horario", "fu_codigo", "fu_nome", "fu_salvar", "fu_sair"}
+    # Pontos da tela principal precisam ser achados/calibrados; os da tela do funcionário foram medidos
+    # numa tela real do PcPonto (tamanho fixo), então valem sem calibrar.
+    OBRIGATORIOS = {"pr_pesquisar"}
 
     def clicar(self, chave: str, duplo=False):
         self.ctl.checkpoint()
@@ -1221,7 +1223,9 @@ class Driver:
 
             def norm(t):
                 return "".join(ch for ch in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(ch) != "Mn")
-            lido_nome = self.ler("fu_nome")
+            tit = titulo(self.atual["funcionario"])          # 'Cadastro de funcionários - Alteração (NOME)'
+            mt = re.search(r"\(([^)]+)\)\s*$", tit)
+            lido_nome = mt.group(1) if mt else self.ler("fu_nome")
             if lido_nome and norm(nome.split()[0]) not in norm(lido_nome):
                 self.fechar_descartando("funcionario", self.atual["funcionario"])
                 raise ErroBot(f"Abriu '{lido_nome}' em vez de '{nome}'. Não alterei nada. Confira o nome "

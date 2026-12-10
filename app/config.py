@@ -89,16 +89,16 @@ PONTOS = {
 
     "fb_codigo":          ("funcionario_busca", "Campo onde digita o código (ou pesquisa) do funcionário", 0.15, 0.10),
     "fb_abrir":           ("funcionario_busca", "Onde dar DOIS cliques para abrir a edição (linha do funcionário)", 0.40, 0.30),
-    "fu_codigo":          ("funcionario", "Campo Código", 0.133, 0.070),
-    "fu_nome":            ("funcionario", "Campo Nome", 0.404, 0.179),
-    "fu_aba_principal":   ("funcionario", "Aba 'Principal'", 0.058, 0.129),
-    "fu_horario":         ("funcionario", "Campo 'Horário' (código do quadro)", 0.607, 0.256),
-    "fu_aba_horarios":    ("funcionario", "Aba 'Horários'", 0.627, 0.129),
+    "fu_codigo":          ("funcionario", "Campo Código", 0.1415, 0.0813),
+    "fu_nome":            ("funcionario", "Campo Nome", 0.318, 0.1855),
+    "fu_aba_principal":   ("funcionario", "Aba 'Principal'", 0.0695, 0.134),
+    "fu_horario":         ("funcionario", "Campo 'Horário' (código do quadro)", 0.607, 0.263),
+    "fu_aba_horarios":    ("funcionario", "Aba 'Horários'", 0.624, 0.136),
     "fu_hor_linha1":      ("funcionario", "Aba Horários – 1ª linha, coluna 'Data inicial'", 0.133, 0.204),
-    "fu_grade_ini":       ("funcionario", "Grade de horários – canto de CIMA à ESQUERDA (no 'Dia')", 0.532, 0.297),
-    "fu_grade_fim":       ("funcionario", "Grade de horários – canto de BAIXO à DIREITA (último 'Total')", 0.819, 0.542),
-    "fu_salvar":          ("funcionario", "Botão Salvar", 0.711, 0.954),
-    "fu_sair":            ("funcionario", "Botão Sair", 0.932, 0.954),
+    "fu_grade_ini":       ("funcionario", "Grade de horários – canto de CIMA à ESQUERDA (no 'Dia')", 0.524, 0.297),
+    "fu_grade_fim":       ("funcionario", "Grade de horários – canto de BAIXO à DIREITA (último 'Total')", 0.805, 0.535),
+    "fu_salvar":          ("funcionario", "Botão Salvar", 0.701, 0.954),
+    "fu_sair":            ("funcionario", "Botão Sair", 0.928, 0.954),
 
     "ge_aba_func":        ("gerar", "Aba 'Func.'", 0.107, 0.252),
     "ge_intervalo_de":    ("gerar", "Intervalo – 1º campo", 0.333, 0.372),
@@ -172,6 +172,11 @@ class Config:
                         self.data[sec].update(val)
             except Exception:
                 pass
+        # 1.9.3: posições da tela do funcionário medidas numa tela real; esquece as achadas por aproximação
+        if not self.data["opcoes"].get("migr_1_9_3"):
+            for k in [k for k, v in self.data["pontos"].items() if k.startswith("fu_") and v.get("auto")]:
+                self.data["pontos"].pop(k)
+            self.data["opcoes"]["migr_1_9_3"] = True
         # 1.2.0: a tela aberta pelo menu Funcionários é a LISTA; a classe aprendida antes pode ser dela
         if not self.data["opcoes"].get("migr_1_2"):
             self.data["classes"].pop("funcionario", None)
