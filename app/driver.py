@@ -1225,6 +1225,19 @@ class Driver:
         self.espera(0.8)
         return v
 
+    def _fechar_janelas_novas(self, antes: set, manter: set):
+        """Fecha (Esc) qualquer janela que abriu sem querer, como o filtro avançado."""
+        for w in candidatos(self.meu_pid, self.pid):
+            if w in antes or w in manter or classe(w) in POPUPS or eh_principal(w):
+                continue
+            self.log(f"  (fechei uma janela que abriu sem querer: '{titulo(w)}')")
+            self.foco(w)
+            self.teclas("{ESC}")
+            self.espera(0.6)
+            if user32.IsWindow(w) and user32.IsWindowVisible(w):
+                user32.PostMessageW(w, WM_CLOSE, 0, 0)
+                self.espera(0.6)
+
     def fechar_lista(self, hd: int):
         """Fecha a lista 'Quadro de horários' sem escolher nada (Esc; se não der, o botão Sair)."""
         self.foco(hd)
@@ -1274,9 +1287,10 @@ class Driver:
                 if re.search(r"c.digo", txt, re.I):
                     break
         self.log(f"  procurar por: '{txt or '?'}'")
-        self.preencher("qb_texto", cod)
-        self.clicar("qb_filtrar")
+        antes_txt = set(candidatos(self.meu_pid, self.pid))
+        self.preencher("qb_texto", cod)       # sem 'Filtrar' (abre o filtro avançado): a lista vai até o código
         self.espera(1.5)
+        self._fechar_janelas_novas(antes_txt, manter={hd, hf})
         alvo = None
         l, t, r, b = ret(hd)
         larg = r - l
@@ -1298,18 +1312,26 @@ class Driver:
             if tentativa == 0:
                 self.log(f"  (li na lista: {' '.join(p[0] for p in pal[:30])})")
             self.espera(1.0)
-        if not alvo and cabecalho_y is not None:
-            # a lista foi filtrada pelo código: a 1ª linha logo abaixo do cabeçalho é a dele
-            self.log("  não li o número, mas a lista está filtrada: uso a 1ª linha (confiro depois)")
-            alvo = (str(cod), l + int(larg * 0.08), cabecalho_y + 26, 0, 0, 0)
         if not alvo:
+            # a pesquisa já deixa a linha do código marcada: OK escolhe ela (e o campo é conferido depois)
+            self.log("  não li o número na lista; confirmando a linha marcada pela pesquisa (OK)")
+            self.clicar("qb_ok")
+            fim = time.time() + 5
+            while time.time() < fim and user32.IsWindow(hd) and user32.IsWindowVisible(hd):
+                self.espera(0.3)
+            if not (user32.IsWindow(hd) and user32.IsWindowVisible(hd)):
+                alvo = "ok"
+        if alvo == "ok":
+            pass
+        elif not alvo:
             self.print_tela("lista_quadros")
             self.fechar_lista(hd)
             raise ErroBot(f"Não achei o código {cod} na lista de quadros. Não escolhi nada.")
-        _, x, y, _, _, _ = alvo
-        self.foco(hd)
-        self.log(f"    · dois cliques no código {cod} da lista")
-        self._mouse.double_click(coords=(x, y))
+        else:
+            _, x, y, _, _, _ = alvo
+            self.foco(hd)
+            self.log(f"    · dois cliques no código {cod} da lista")
+            self._mouse.double_click(coords=(x, y))
         fim = time.time() + 6
         while time.time() < fim and user32.IsWindow(hd) and user32.IsWindowVisible(hd):
             self.espera(0.3)
