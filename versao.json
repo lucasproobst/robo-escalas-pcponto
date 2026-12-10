@@ -1,12 +1,12 @@
 {
-  "versao": "1.7.0",
-  "notas": "Abre o funcionário com botão direito > Cadastro (igual ao tutorial), espera 5 s a tela carregar, cria o quadro de horário Seg–Sáb de cada horário, confere o campo Horário e lê a grade na tela para confirmar.",
+  "versao": "1.7.1",
+  "notas": "Atualização à prova de dois robôs abertos ao mesmo tempo (corrige 'Permission denied').",
   "arquivos": {
-    "app.py": "6f821db3408f672648a0e211abdb35633574e55dd3f997362b6faab481ba5aa6",
+    "app.py": "3fb19f322ebc31b738ede20d2dcf292ea6face850db0b5e8dd28720e9c605961",
     "model.py": "d1a59cee028e307545a383feab8dcfbb8792cf0874206beb4a36a499e0e478bc",
     "config.py": "d1d19cea4aa4b1a1e9a749bfb96a5f07a493c7ca271aa8394187a0919f89443b",
     "driver.py": "63157b83583b036fa7e0a0f0b291ec76bd9781961a6fb8658066db0b1d0e9a35",
     "runner.py": "41bedfbfe9c070c68f802fd0c4f7efab96ec6b8fe82e95add9c23d970d53d7a5",
-    "updater.py": "439c8d0c567faca04cdd9e217a1ef4ec58111c493de86512277392067ede6aad"
+    "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
 }

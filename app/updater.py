@@ -70,13 +70,41 @@ def aplicar(man: dict, pasta_app: Path) -> list[str]:
         novos[nome] = dados
     if not novos:
         return []
+    import os
+    import random
     backup = pasta_app / "_anterior"
     backup.mkdir(exist_ok=True)
-    for nome, dados in novos.items():
-        alvo = pasta_app / nome
-        if alvo.exists():
-            shutil.copy2(alvo, backup / nome)
-        tmp = alvo.with_suffix(alvo.suffix + ".novo")
-        tmp.write_bytes(dados)
-        tmp.replace(alvo)
+    marca = f"{os.getpid()}_{random.randint(1000, 9999)}"
+    temporarios = {}
+    try:   # 1º grava todos os arquivos novos ao lado; só depois troca (tudo ou nada)
+        for nome, dados in novos.items():
+            tmp = pasta_app / f"{nome}.{marca}.novo"
+            tmp.write_bytes(dados)
+            temporarios[nome] = tmp
+        for nome, tmp in temporarios.items():
+            alvo = pasta_app / nome
+            if alvo.exists():
+                try:
+                    shutil.copy2(alvo, backup / nome)
+                except OSError:
+                    pass
+            for tentativa in range(10):
+                try:
+                    os.replace(tmp, alvo)
+                    break
+                except PermissionError:
+                    if tentativa == 9:
+                        raise
+                    time.sleep(0.5)
+    finally:
+        for tmp in temporarios.values():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+        for velho in pasta_app.glob("*.novo"):      # sobras de tentativas antigas
+            try:
+                velho.unlink()
+            except OSError:
+                pass
     return sorted(novos)

@@ -19,7 +19,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.7.0"
+VERSAO = "1.7.1"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -253,9 +253,23 @@ class App(ctk.CTk):
             pass
 
     def _checar_atualizacao(self, manual=True):
+        if self._verificando:
+            if manual:
+                messagebox.showinfo(APP_NOME, "Já estou procurando atualização agora. Aguarde um instante.")
+            return
         self._verificando = True
 
         def trabalho():
+            trava = None
+            try:
+                import msvcrt
+                trava = open(data_dir() / "atualizando.lock", "w")
+                msvcrt.locking(trava.fileno(), msvcrt.LK_NBLCK, 1)   # só um robô aberto atualiza por vez
+            except ImportError:
+                pass
+            except OSError:
+                self.fila.put(("upd_nada", False))
+                return
             try:
                 man = updater.verificar(VERSAO)
                 if not man:
@@ -266,6 +280,12 @@ class App(ctk.CTk):
                 self.fila.put(("upd_ok", (man.get("versao"), man.get("notas", ""), arqs)))
             except Exception as e:
                 self.fila.put(("upd_erro", (manual, str(e))))
+            finally:
+                if trava:
+                    try:
+                        trava.close()
+                    except OSError:
+                        pass
         threading.Thread(target=trabalho, daemon=True).start()
 
     def _reiniciar(self):
