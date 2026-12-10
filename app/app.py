@@ -14,12 +14,13 @@ import customtkinter as ctk
 
 import driver as drv
 from config import JANELAS, PONTOS, PADRAO, Config
-from model import DIAS, Funcionario, Job, Plano, data_dir, fmt_min, parse_codigos, parse_data
+from model import (DIAS, Funcionario, Job, Plano, candidatos_por_nome, data_dir, fmt_min,
+                   ler_lista_pcponto, palpite, parse_codigos, parse_data)
 import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.7.2"
+VERSAO = "1.8.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -630,6 +631,8 @@ class App(ctk.CTk):
         ctk.CTkButton(dir_, text="👥 Criar a partir dos horários (usa os nomes da tela Horários)",
                       fg_color=OK, hover_color="#16A34A", command=self._funcs_dos_horarios).pack(
             fill="x", padx=10, pady=(0, 6))
+        ctk.CTkButton(dir_, text="📄 Importar códigos da lista do PcPonto (.txt)", fg_color=ACCENT,
+                      command=self._importar_lista_pcponto).pack(fill="x", padx=10, pady=(0, 6))
         ctk.CTkButton(bt, text="＋ Adicionar à lista", command=self._add_funcs).pack(side="left")
         ctk.CTkButton(bt, text="Salvar selecionado", fg_color=CARD2, hover_color="#2A3042",
                       command=self._salva_func_sel).pack(side="left", padx=8)
@@ -708,6 +711,74 @@ class App(ctk.CTk):
         self.salvar_job()
         self._lista_funcs()
 
+    def _escolher_candidato(self, f, cands, sugestao):
+        """Janela para escolher qual cadastro do PcPonto é o funcionário (nomes repetidos)."""
+        p = self.job.plano(f.plano_id)
+        win = ctk.CTkToplevel(self)
+        win.title("Qual é o funcionário?")
+        win.geometry("980x480")
+        win.configure(fg_color=CARD)
+        win.transient(self)
+        win.grab_set()
+        ctk.CTkLabel(win, text=f"Qual destes é '{f.nome}'?", font=ctk.CTkFont(size=17, weight="bold"),
+                     anchor="w").pack(fill="x", padx=18, pady=(16, 2))
+        ctk.CTkLabel(win, text=f"Horário novo: {p.faixa() if p else '?'}  ·  sugestão marcada pelo horário atual "
+                               f"mais parecido", text_color=TXT2, anchor="w").pack(fill="x", padx=18)
+        var = tk.IntVar(value=sugestao)
+        box = ctk.CTkScrollableFrame(win, fg_color=CARD2)
+        box.pack(fill="both", expand=True, padx=18, pady=10)
+        for i, (cod, nome, resto) in enumerate(cands):
+            ctk.CTkRadioButton(box, text=f"{cod:>4}  {nome[:30]:<30}  {resto[:80]}", variable=var, value=i,
+                               font=ctk.CTkFont(family="Consolas", size=12)).pack(anchor="w", pady=4, padx=6)
+        res = {"i": None}
+        l = ctk.CTkFrame(win, fg_color="transparent")
+        l.pack(fill="x", padx=18, pady=(0, 14))
+        ctk.CTkButton(l, text="Usar este", command=lambda: (res.update(i=var.get()), win.destroy())).pack(side="right")
+        ctk.CTkButton(l, text="Pular", fg_color=CARD2, command=win.destroy).pack(side="right", padx=8)
+        self.wait_window(win)
+        return res["i"]
+
+    def _importar_lista_pcponto(self):
+        p = filedialog.askopenfilename(title="Lista de funcionários exportada do PcPonto",
+                                       filetypes=[("Texto", "*.txt"), ("Todos", "*.*")])
+        if not p:
+            return
+        bruto = open(p, "rb").read()
+        for enc in ("utf-8", "cp1252", "latin-1"):
+            try:
+                texto = bruto.decode(enc)
+                break
+            except UnicodeDecodeError:
+                continue
+        lista = ler_lista_pcponto(texto)
+        if not lista:
+            messagebox.showerror(APP_NOME, "Não achei funcionários nesse arquivo (esperava 'Código  Nome ...').")
+            return
+        feitos, pulados = [], []
+        for f in self.job.funcionarios:
+            if not f.nome:
+                continue
+            cands = candidatos_por_nome(f.nome, lista)
+            p_ = self.job.plano(f.plano_id)
+            if len(cands) == 1:
+                i = 0
+            elif cands:
+                i = self._escolher_candidato(f, cands, palpite(cands, p_))
+            else:
+                i = None
+            if i is None:
+                pulados.append(f.nome)
+                continue
+            cod, nome, _ = cands[i]
+            if f.codigo != cod:
+                f.status, f.msg, f.etapa_ok = "pendente", "", []
+            f.codigo, f.nome = cod, nome
+            feitos.append(f"{cod} – {nome}")
+        self.salvar_job()
+        self._lista_funcs()
+        messagebox.showinfo(APP_NOME, f"{len(feitos)} funcionário(s) com código:\n" + "\n".join(feitos)
+                            + (f"\n\nSem código (confira o nome): {', '.join(pulados)}" if pulados else ""))
+
     def _funcs_dos_horarios(self):
         ini, vig = self.f_ini.get().strip(), self.f_vig.get().strip()
         try:
@@ -718,6 +789,7 @@ class App(ctk.CTk):
                                            "(valem para todos os funcionários criados).")
             return
         existentes = {f.nome.strip().lower() for f in self.job.funcionarios}
+        existentes |= {f.nome.strip().split()[0].lower() for f in self.job.funcionarios if f.nome.strip()}
         novos = 0
         for p in self.job.planos:
             for nome in [n.strip() for n in p.funcionarios_txt.split(",") if n.strip()]:

@@ -979,8 +979,15 @@ class Driver:
             if lido_nome:
                 self.log(f"  conferido: '{lido_nome}'")
         lido = self.ler_int("fu_codigo")
+        if cod_func and lido is not None and lido != cod_func and self.cfg.o("funcionario_modo") == "principal":
+            # mesmo nome em mais de um cadastro: tenta pesquisar pelo código
+            self.log(f"  abriu o código {lido}, mas é o {cod_func} – pesquisando pelo código")
+            self.fechar_descartando("funcionario", self.atual["funcionario"])
+            self.abrir_funcionario_principal(str(cod_func))
+            lido = self.ler_int("fu_codigo")
         if cod_func and lido is not None and lido != cod_func:
-            raise ErroBot(f"Funcionário {cod_func} não abriu (o campo mostra {lido}).")
+            self.fechar_descartando("funcionario", self.atual["funcionario"])
+            raise ErroBot(f"Funcionário {cod_func} não abriu (o campo mostra {lido}). Não alterei nada.")
         if not cod_func:
             if not lido:
                 raise ErroBot(f"Abri a edição de '{nome}' mas não consegui ler o código dele.")

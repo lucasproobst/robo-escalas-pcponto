@@ -283,3 +283,59 @@ class Job:
             except ValueError as e:
                 erros.append(f"Funcionário {f.codigo}: {e}")
         return erros
+
+
+# ---------------------------------------------------------------- lista de funcionários do PcPonto
+def _sem_acento(t: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if unicodedata.category(c) != "Mn")
+
+
+def ler_lista_pcponto(texto: str) -> list[tuple[int, str, str]]:
+    """Relatório 'Código  Nome ... Horário' do PcPonto -> [(codigo, nome, resto_da_linha)]."""
+    out = []
+    for linha in (texto or "").splitlines():
+        mm = re.match(r"^\s*(\d+)\s+(.+?)(?:\s{2,}(.*))?$", linha.rstrip())
+        if mm and not linha.strip().startswith("-"):
+            out.append((int(mm.group(1)), mm.group(2).strip(), (mm.group(3) or "").strip()))
+    return out
+
+
+def _fonetico(t: str) -> str:
+    t = _sem_acento(t)
+    for a, b in (("z", "s"), ("y", "i"), ("ph", "f"), ("ss", "s"), ("ll", "l")):
+        t = t.replace(a, b)
+    return t
+
+
+def candidatos_por_nome(apelido: str, lista: list[tuple[int, str, str]]) -> list[tuple[int, str, str]]:
+    """Quem na lista pode ser 'apelido'. Primeiro nome igual; senão parecido (Susi/Suzi, Evelin/Evelyn,
+    Luiz/Luis, Fredelin/Friedelin); nome completo também funciona."""
+    import difflib
+    alvo = _sem_acento(apelido).split()
+    if not alvo:
+        return []
+    if len(alvo) > 1:
+        return [x for x in lista if _sem_acento(apelido) in _sem_acento(x[1])]
+    primeiro = [(x, _sem_acento(x[1]).split()) for x in lista]
+    primeiro = [(x, p) for x, p in primeiro if p]
+    exatos = [x for x, p in primeiro if p[0] == alvo[0]]
+    if exatos:
+        return exatos
+    fon = [x for x, p in primeiro if _fonetico(p[0]) == _fonetico(alvo[0])]
+    if fon:
+        return fon
+    return [x for x, p in primeiro
+            if difflib.SequenceMatcher(None, _fonetico(alvo[0]), _fonetico(p[0])).ratio() >= 0.85]
+
+
+def palpite(cands: list[tuple[int, str, str]], plano: "Plano | None") -> int:
+    """Índice do candidato mais provável: horário atual mais perto do novo; empate = cadastro mais novo."""
+    def nota(x):
+        cod, _, resto = x
+        hs = re.findall(r"(\d{2}):(\d{2})", resto)
+        dif = 999
+        if hs and plano and plano.e1:
+            dif = abs(int(hs[0][0]) * 60 + int(hs[0][1]) - minutos(plano.e1))
+        return (dif, -cod)
+    return min(range(len(cands)), key=lambda i: nota(cands[i])) if cands else -1
