@@ -558,7 +558,7 @@ class Driver:
         x, y = self.xy(chave)
         h = hwnd_no_ponto(x, y)
         txt = texto_hwnd(h).strip() if h else ""
-        eh_campo = bool(h) and re.search(r"edit|combo|memo", classe(h), re.I)
+        eh_campo = bool(h) and re.search(r"edit|text|combo|memo", classe(h), re.I)
         if chave not in self.CAMPOS_OCR or (eh_campo and txt):
             return txt
         copiado = self.ler_copiando(chave)
@@ -636,7 +636,7 @@ class Driver:
 
     # ------------------------------------------------------------- janelas
     SAIR = {"horario_dia": "hd_sair", "escala": "es_sair", "quadro": "qh_sair", "funcionario": "fu_sair",
-            "gerar": "ge_sair", "manutencao": "mc_sair", "quadro_busca": "qb_sair"}
+            "gerar": "ge_sair", "manutencao": "mc_sair"}
 
     def _popups(self) -> list[int]:
         return [h for h in janelas_topo() if pid_de(h) == self.pid and classe(h) in POPUPS]
@@ -974,7 +974,7 @@ class Driver:
     def _edit_a_direita(self, h: int, x: int, y: int, max_dist: int = 400) -> int | None:
         melhor, md = None, 10 ** 9
         for c in filhos(h):
-            if not user32.IsWindowVisible(c) or "edit" not in classe(c).lower():
+            if not user32.IsWindowVisible(c) or not re.search(r"edit|text", classe(c), re.I):
                 continue
             l, t, r, b = ret(c)
             if t - 6 <= y <= b + 6 and l >= x - 5 and l - x < max_dist and (l - x) < md:
@@ -1031,7 +1031,7 @@ class Driver:
         for txt, x, y, w, _, _ in self._ler_tela(principal):
             if re.fullmatch(r"Pesquisar", txt, re.I):
                 alvo = hwnd_no_ponto(x, y)
-                if not (alvo and "edit" in classe(alvo).lower()):
+                if not (alvo and re.search(r"edit|text", classe(alvo), re.I)):
                     e = self._edit_a_direita(principal, x + w // 2, y, 300)
                     if e:
                         l, t, r, b = ret(e)
@@ -1089,7 +1089,7 @@ class Driver:
                 if not alvo_ok:
                     continue
                 h = hwnd_no_ponto(x, y)
-                if h and "edit" in classe(h).lower():
+                if h and re.search(r"edit|text", classe(h), re.I):
                     continue                      # é o próprio campo Pesquisar
                 achados.append((x, y))
             if achados:
@@ -1225,6 +1225,20 @@ class Driver:
         self.espera(0.8)
         return v
 
+    def fechar_lista(self, hd: int):
+        """Fecha a lista 'Quadro de horários' sem escolher nada (Esc; se não der, o botão Sair)."""
+        self.foco(hd)
+        self.teclas("{ESC}")
+        self.espera(0.8)
+        if user32.IsWindow(hd) and user32.IsWindowVisible(hd):
+            l, t, r, b = ret(hd)
+            for txt, x, y, _, _, _ in ocr_palavras(l, t + int((b - t) * 0.8), r, b):
+                if re.fullmatch(r"Sair", self._limpo(txt), re.I):
+                    self._mouse.click(coords=(x, y))
+                    break
+            self.espera(0.8)
+        self.atual.pop("quadro_busca", None)
+
     def escolher_quadro_na_lupa(self, cod: int):
         """Lupa do campo Horário > Procurar por 'Código do horário' > código > Filtrar > OK."""
         hf = self.atual["funcionario"]
@@ -1263,27 +1277,36 @@ class Driver:
         self.preencher("qb_texto", cod)
         self.clicar("qb_filtrar")
         self.espera(1.5)
-        try:
-            x, y = self.xy("qb_linha1")
-            l, _, r, _ = ret(hd)
-            pal = ocr_palavras(l, y - 12, r, y + 12)
-            linha = " ".join(p[0] for p in sorted(pal, key=lambda p: p[1]))
-            self.log(f"  1ª linha da lista: '{linha}'")
-            if linha and not re.search(rf"(?<!\d){cod}(?!\d)", linha):
-                self.fechar_descartando("quadro_busca", hd)
-                raise ErroBot(f"Filtrei o código {cod}, mas a 1ª linha da lista é '{linha}'. Não escolhi nada.")
-        except ErroBot:
-            raise
-        except Exception:
-            pass
-        self.clicar("qb_linha1")
-        self.clicar("qb_ok")
+        alvo = None
+        l, t, r, b = ret(hd)
+        for tentativa in range(3):
+            pal = ocr_palavras(l, t + 30, l + int((r - l) * 0.35), t + int((b - t) * 0.88))
+            achados = [p for p in pal if re.sub(r"\D", "", p[0]) == str(cod) and p[0].strip().isdigit()]
+            if achados:
+                alvo = min(achados, key=lambda p: (p[2], p[1]))
+                break
+            if tentativa == 0:
+                self.log(f"  (li na lista: {' '.join(p[0] for p in pal[:25])})")
+            self.espera(1.0)
+        if not alvo:
+            self.print_tela("lista_quadros")
+            self.fechar_lista(hd)
+            raise ErroBot(f"Não achei o código {cod} na lista de quadros. Não escolhi nada.")
+        _, x, y, _, _, _ = alvo
+        self.foco(hd)
+        self.log(f"    · dois cliques no código {cod} da lista")
+        self._mouse.double_click(coords=(x, y))
         fim = time.time() + 6
         while time.time() < fim and user32.IsWindow(hd) and user32.IsWindowVisible(hd):
             self.espera(0.3)
+        if user32.IsWindow(hd) and user32.IsWindowVisible(hd):       # 2 cliques só selecionou: OK
+            self.clicar("qb_ok")
+            fim = time.time() + 5
+            while time.time() < fim and user32.IsWindow(hd) and user32.IsWindowVisible(hd):
+                self.espera(0.3)
         if user32.IsWindow(hd) and user32.IsWindowVisible(hd):
-            self.fechar_descartando("quadro_busca", hd)
-            raise ErroBot("A lista de quadros não fechou depois do OK.")
+            self.fechar_lista(hd)
+            raise ErroBot("A lista de quadros não fechou depois de escolher o código.")
         self.atual["funcionario"] = hf
         self.foco(hf)
         self.espera(1.0)
@@ -1483,13 +1506,21 @@ class Driver:
             raise ErroBot("Não consegui descobrir o quadro atual do funcionário. Na tela Funcionários, "
                           "preencha 'Quadro antigo' dele e salve – ou use o mesmo dia em '1º dia do cartão' "
                           "e 'Novo a partir' para não precisar do quadro antigo.")
+        ja_estava = bool(atual) and atual == quadro_novo
+        if ja_estava and periodo_antigo and not quadro_antigo:
+            self.fechar_descartando("funcionario", hf)
+            raise ErroBot(f"O funcionário JÁ está no quadro {quadro_novo} (salvo antes). Para o passo 14 preciso "
+                          f"do quadro antigo: na tela Funcionários preencha 'Quadro antigo' dele e salve.")
         if antigo and antigo == quadro_novo:
-            raise ErroBot(f"O funcionário já está no quadro {quadro_novo}.")
+            antigo = quadro_antigo
         self.log("  Passo 11 ✔ cadastro do funcionário aberto e conferido")
-        self.log(f"  quadro atual: {antigo or '?'}  ->  novo: {quadro_novo}")
+        self.log(f"  quadro atual: {atual or '?'}  ->  novo: {quadro_novo}  (antigo para o passo 14: {antigo or '-'})")
         self.atual["funcionario"] = hf
-        self.escolher_quadro_na_lupa(quadro_novo)               # passo 12
-        self.log(f"  Passo 12 ✔ campo Horário trocado para o quadro {quadro_novo}")
+        if ja_estava:
+            self.log(f"  Passo 12 ✔ o campo Horário já estava com o quadro {quadro_novo}")
+        else:
+            self.escolher_quadro_na_lupa(quadro_novo)               # passo 12
+            self.log(f"  Passo 12 ✔ campo Horário trocado para o quadro {quadro_novo}")
         if self.horas_esperadas and self.cfg.o("conferir_grade"):  # confere ANTES de salvar
             ok, info = self.conferir_grade(self.horas_esperadas)
             if ok:

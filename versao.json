@@ -1,11 +1,11 @@
 {
-  "versao": "1.12.0",
-  "notas": "Segue o tutorial passo a passo e confere cada um (11 a 18): escolhe o quadro já criado pela lupa do Horário, confere a grade antes de salvar, preenche e confere a aba Horários, salva e espera 5 s, gera a escala e apaga na Manutenção os dias do horário antigo (achando tudo pela leitura da tela).",
+  "versao": "1.12.1",
+  "notas": "Lista de quadros: procura o código na lista e dá dois cliques nele. Lê direito os campos do PcPonto (VB6). Se o funcionário já estiver no quadro novo, não troca de novo.",
   "arquivos": {
-    "app.py": "fc4f220a177d01e1ff6e9d8508f971280df285ede8f349aadb3cad3cf4fd1f97",
+    "app.py": "4d71eb7de7815c77bf72c027c556bf3fee6922b93b6a7fdb7b70e97078d82293",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "a9617127b3069a29b1fdb75c3910a351e103facf5cd8d446916b6c2552be58eb",
-    "driver.py": "ede937905f2e0b564d887182b0b211fcb396d9c8dda6454a0062de0cf9e3522c",
+    "driver.py": "977b60816d2092239c536d0e5429cb492072fc7d39ee53c8e38d4c38c4a181b4",
     "runner.py": "7a3bd1d24543c8db10fa818fbdb2f5bfd150364cb8932065167153706aa0fe1c",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
