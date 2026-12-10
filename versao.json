@@ -1,12 +1,12 @@
 {
-  "versao": "1.10.1",
-  "notas": "Ignora as dicas (caixinhas amarelas) do PcPonto ao procurar telas e reconhece a tela do quadro pelo título.",
+  "versao": "1.12.0",
+  "notas": "Segue o tutorial passo a passo e confere cada um (11 a 18): escolhe o quadro já criado pela lupa do Horário, confere a grade antes de salvar, preenche e confere a aba Horários, salva e espera 5 s, gera a escala e apaga na Manutenção os dias do horário antigo (achando tudo pela leitura da tela).",
   "arquivos": {
-    "app.py": "7961676af61921ca0f75d4104bc90c3b0e2b4152bb7f151c2108c3c9c5ab16c0",
+    "app.py": "fc4f220a177d01e1ff6e9d8508f971280df285ede8f349aadb3cad3cf4fd1f97",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
-    "config.py": "c61d1a59b7eeef910116e8d07114fb0af977ffe10c0d79844fa8e0db03cb4376",
-    "driver.py": "b96090384f4bf1e4872dfd347014875aa29dff232865a00d51538487dd591553",
-    "runner.py": "34f7a7129385ef7c47076f14bed1d7ef334e546a8b2f6dd7c8b9ade3d5d357a1",
+    "config.py": "a9617127b3069a29b1fdb75c3910a351e103facf5cd8d446916b6c2552be58eb",
+    "driver.py": "ede937905f2e0b564d887182b0b211fcb396d9c8dda6454a0062de0cf9e3522c",
+    "runner.py": "7a3bd1d24543c8db10fa818fbdb2f5bfd150364cb8932065167153706aa0fe1c",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
 }

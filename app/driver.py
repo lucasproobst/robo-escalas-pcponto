@@ -636,7 +636,7 @@ class Driver:
 
     # ------------------------------------------------------------- janelas
     SAIR = {"horario_dia": "hd_sair", "escala": "es_sair", "quadro": "qh_sair", "funcionario": "fu_sair",
-            "gerar": "ge_sair", "manutencao": "mc_sair"}
+            "gerar": "ge_sair", "manutencao": "mc_sair", "quadro_busca": "qb_sair"}
 
     def _popups(self) -> list[int]:
         return [h for h in janelas_topo() if pid_de(h) == self.pid and classe(h) in POPUPS]
@@ -709,6 +709,16 @@ class Driver:
         ok_antes = self.cfg.data["opcoes"].get(chave_ok)
         tentativas.sort(key=lambda t: 0 if str(t[1]) == str(ok_antes)
                         or (ok_antes == "setas" and isinstance(t[1], int)) else 1)
+        if not self.cfg.calibrado(cabecalho):
+            try:                                   # acha o menu lendo a barra de cima da tela principal
+                l, t, r, b = ret(principal)
+                for txt, x, y, _, _, _ in ocr_palavras(l, t, r, t + 90):
+                    if self._limpo(txt).lower() == menu.lower():
+                        self._ponto_auto(cabecalho, principal, x, y)
+                        self.log(f"  (achei o menu '{menu}' na tela)")
+                        break
+            except Exception:
+                pass
         for nome, modo in tentativas:
             self.foco(principal)
             antes = set(candidatos(self.meu_pid, self.pid))
@@ -1166,6 +1176,120 @@ class Driver:
         self.espera(1.0)
         return antigo, novo
 
+    def conferir_aba_horarios(self, hf: int, periodo: tuple[str, str], antigo: int):
+        """Passo 14: confere na tela a linha digitada (data inicial, data final e código antigo)."""
+        try:
+            l, t, r, b = ret(hf)
+            pal = ocr_palavras(l, t + (b - t) // 6, r, t + (b - t) // 2)
+        except Exception as e:
+            self.log(f"  ⚠ não consegui ler a aba Horários ({e}); seguindo")
+            return
+        texto = " ".join(p[0] for p in pal)
+        if not texto.strip():
+            self.log("  ⚠ a leitura da aba Horários veio vazia; seguindo")
+            return
+        faltam = [v for v in (periodo[0][:5], periodo[1][:5]) if v not in texto]
+        if faltam or not re.search(rf"(?<!\d){antigo}(?!\d)", texto):
+            self.print_tela("aba_horarios")
+            self.fechar_descartando("funcionario", hf)
+            raise ErroBot(f"Passo 14: a aba Horários não mostra {periodo[0]}–{periodo[1]} = {antigo} "
+                          f"(li: '{texto[:120]}'). Não salvei nada.")
+
+    def ler_quadro_atual(self) -> int | None:
+        """Número do quadro atual do funcionário: lê o campo Horário; se não der, abre o quadro pela
+        grade, lê o código e fecha sem mexer."""
+        self.clicar("fu_aba_principal")
+        v = self.ler_int("fu_horario")
+        if v:
+            return v
+        hf = self.atual["funcionario"]
+        x1, y1 = self.xy("fu_grade_ini")
+        x2, y2 = self.xy("fu_grade_fim")
+        self.foco(hf)
+        self.log("    · dois cliques na grade só para ver o número do quadro atual")
+        self._mouse.double_click(coords=((x1 + x2) // 2, (y1 + y2) // 2 + 10))
+        hq, fim = None, time.time() + 12
+        while time.time() < fim and not hq:
+            hq = procurar("quadro", self.meu_pid, self.pid, None, forte=True)
+            if not hq:
+                self.espera(0.3)
+        if not hq:
+            return None
+        self.atual["quadro"] = hq
+        self.espera(self.cfg.t("abrir_janela") + 1)
+        v = self.ler_int("qh_codigo")
+        self.log(f"  quadro atual do funcionário: {v}")
+        self.fechar_descartando("quadro", hq)
+        self.atual["funcionario"] = hf
+        self.foco(hf)
+        self.espera(0.8)
+        return v
+
+    def escolher_quadro_na_lupa(self, cod: int):
+        """Lupa do campo Horário > Procurar por 'Código do horário' > código > Filtrar > OK."""
+        hf = self.atual["funcionario"]
+        self.clicar("fu_aba_principal")
+        antes = set(candidatos(self.meu_pid, self.pid))
+        self.clicar("fu_horario_lupa")
+        hd, fim = None, time.time() + 10
+        while time.time() < fim and not hd:
+            hd = procurar("quadro_busca", self.meu_pid, self.pid, None, forte=True)
+            if not hd:
+                novas = [w for w in candidatos(self.meu_pid, self.pid)
+                         if w not in antes and w != hf and classe(w) not in POPUPS and not eh_principal(w)]
+                hd = novas[0] if novas else None
+            if not hd:
+                self.espera(0.3)
+        if not hd:
+            self.print_tela("lupa")
+            raise ErroBot("Cliquei na lupa do campo Horário, mas a lista 'Quadro de horários' não abriu.")
+        self.atual["quadro_busca"] = hd
+        self.espera(1.0)
+        self.log(f"  lista aberta: '{titulo(hd)}'")
+        self.clicar("qb_procurar_por")
+        self.espera(0.5)
+        self.teclas("{HOME}{ENTER}")
+        self.espera(0.4)
+        txt = self.ler("qb_procurar_por")
+        if txt and not re.search(r"c.digo", txt, re.I):
+            for _ in range(8):
+                self.clicar("qb_procurar_por")
+                self.teclas("{DOWN}{ENTER}")
+                self.espera(0.3)
+                txt = self.ler("qb_procurar_por")
+                if re.search(r"c.digo", txt, re.I):
+                    break
+        self.log(f"  procurar por: '{txt or '?'}'")
+        self.preencher("qb_texto", cod)
+        self.clicar("qb_filtrar")
+        self.espera(1.5)
+        try:
+            x, y = self.xy("qb_linha1")
+            l, _, r, _ = ret(hd)
+            pal = ocr_palavras(l, y - 12, r, y + 12)
+            linha = " ".join(p[0] for p in sorted(pal, key=lambda p: p[1]))
+            self.log(f"  1ª linha da lista: '{linha}'")
+            if linha and not re.search(rf"(?<!\d){cod}(?!\d)", linha):
+                self.fechar_descartando("quadro_busca", hd)
+                raise ErroBot(f"Filtrei o código {cod}, mas a 1ª linha da lista é '{linha}'. Não escolhi nada.")
+        except ErroBot:
+            raise
+        except Exception:
+            pass
+        self.clicar("qb_linha1")
+        self.clicar("qb_ok")
+        fim = time.time() + 6
+        while time.time() < fim and user32.IsWindow(hd) and user32.IsWindowVisible(hd):
+            self.espera(0.3)
+        if user32.IsWindow(hd) and user32.IsWindowVisible(hd):
+            self.fechar_descartando("quadro_busca", hd)
+            raise ErroBot("A lista de quadros não fechou depois do OK.")
+        self.atual["funcionario"] = hf
+        self.foco(hf)
+        self.espera(1.0)
+        self.avisos()
+        self.log(f"  ✔ quadro {cod} escolhido na lupa")
+
     def _edicao_abriu(self, antes, excluir, timeout=15) -> int | None:
         classes = self.cfg.data.get("classes")
         fim = time.time() + timeout
@@ -1346,30 +1470,37 @@ class Driver:
                               f"(Cadastro de funcionários) para eu ter certeza de que é a pessoa certa.")
             self.log(f"  '{nome}' é o código {lido} no PcPonto")
             cod_func = lido
-        if self.cfg.o("quadro_pelo_funcionario") and self.horas_esperadas:
-            antigo_lido, quadro_novo = self.quadro_pela_grade(self.horas_quadro, self.descricao_quadro)
-            atual = antigo_lido
+        hf = self.atual["funcionario"]
+        if quadro_novo:                       # quadro já criado pelo robô: só escolher na lupa
+            atual = None if quadro_antigo or not periodo_antigo else self.ler_quadro_atual()
+        elif self.cfg.o("quadro_pelo_funcionario") and self.horas_esperadas:
+            atual, quadro_novo = self.quadro_pela_grade(self.horas_quadro, self.descricao_quadro)
         else:
-            self.clicar("fu_aba_principal")
-            atual = self.ler_int("fu_horario")
+            raise ErroBot("Esse horário ainda não tem quadro de horário.")
         antigo = quadro_antigo if quadro_antigo else atual
         if not antigo and periodo_antigo:
             self.print_tela("quadro_atual")
-            raise ErroBot("Não consegui ler o número do campo Horário (quadro atual). Na tela Funcionários, "
-                          "preencha 'Quadro antigo' desse funcionário e salve – ou use o mesmo dia em "
-                          "'1º dia do cartão' e 'Novo a partir' para não precisar do quadro antigo.")
+            raise ErroBot("Não consegui descobrir o quadro atual do funcionário. Na tela Funcionários, "
+                          "preencha 'Quadro antigo' dele e salve – ou use o mesmo dia em '1º dia do cartão' "
+                          "e 'Novo a partir' para não precisar do quadro antigo.")
         if antigo and antigo == quadro_novo:
-            raise ErroBot(f"O funcionário já está no quadro {quadro_novo}. Informe o quadro antigo manualmente.")
-        self.log(f"  quadro atual: {atual}  ->  novo: {quadro_novo}")
-        for tentativa in range(2):                                  # passo 12
-            self.preencher("fu_horario", quadro_novo, "{TAB}")
-            self.espera(0.8)
-            self.avisos()
-            if self.ler_int("fu_horario") == quadro_novo:
-                break
-        else:
-            raise ErroBot(f"Digitei {quadro_novo} no campo Horário, mas ele mostra "
-                          f"{self.ler_int('fu_horario')}. Não salvei. Confira a calibração do campo Horário.")
+            raise ErroBot(f"O funcionário já está no quadro {quadro_novo}.")
+        self.log("  Passo 11 ✔ cadastro do funcionário aberto e conferido")
+        self.log(f"  quadro atual: {antigo or '?'}  ->  novo: {quadro_novo}")
+        self.atual["funcionario"] = hf
+        self.escolher_quadro_na_lupa(quadro_novo)               # passo 12
+        self.log(f"  Passo 12 ✔ campo Horário trocado para o quadro {quadro_novo}")
+        if self.horas_esperadas and self.cfg.o("conferir_grade"):  # confere ANTES de salvar
+            ok, info = self.conferir_grade(self.horas_esperadas)
+            if ok:
+                self.log(f"  ✔ grade conferida antes de salvar: {info}")
+            elif ok is None:
+                self.log(f"  ⚠ {info}")
+            else:
+                self.print_tela("grade")
+                self.fechar_descartando("funcionario", hf)
+                raise ErroBot(f"Depois de escolher o quadro {quadro_novo}, a grade não mostra "
+                              f"{' '.join(self.horas_esperadas)} ({info}). Não salvei nada.")
         if periodo_antigo:                                          # passos 13-14
             self.clicar("fu_aba_horarios")
             self.clicar("fu_hor_linha1")
@@ -1389,29 +1520,27 @@ class Driver:
             self.teclas(prox)
             self.digitar(str(antigo))
             self.teclas(prox)
+            self.espera(0.8)
+            self.conferir_aba_horarios(hf, periodo_antigo, antigo)
+            self.log(f"  Passo 13–14 ✔ aba Horários: {periodo_antigo[0]} a {periodo_antigo[1]} = quadro {antigo}")
         if periodo_antigo:
             self.clicar("fu_aba_principal")
-        self.salvar("fu_salvar")                                     # passo 15
-        self.espera(1.0)
+        self.clicar("fu_salvar")                                     # passo 15
+        espera = float(self.cfg.data["tempos"].get("salvar_funcionario", 5))
+        self.log(f"  salvando… esperando {espera:.0f}s (o PcPonto trava um pouco)")
+        self.espera(espera * float(self.cfg.data["tempos"].get("velocidade", 1)))
+        self.avisos(esperar=1.0)
         depois = self.ler_int("fu_horario")
         if depois is not None and depois != quadro_novo:
             raise ErroBot(f"Salvei, mas o campo Horário mostra {depois} em vez de {quadro_novo}. Confira no PcPonto.")
-        self.log(f"  ✔ conferido: campo Horário = {quadro_novo}")
-        if self.horas_esperadas and self.cfg.o("conferir_grade"):
-            ok, info = self.conferir_grade(self.horas_esperadas)
-            if ok:
-                self.log(f"  ✔ grade conferida: {info}")
-            elif ok is None:
-                self.log(f"  ⚠ {info}")
-            else:
-                self.print_tela("grade")
-                raise ErroBot(f"A grade do funcionário não bate com {' '.join(self.horas_esperadas)}: {info}.")
+        self.log(f"  Passo 15 ✔ cadastro salvo com o quadro {quadro_novo}")
         self.fechar("funcionario", "fu_sair")
         return antigo, cod_func
 
     def gerar_escala(self, cod_func: int, periodo: str):
         """Passo 16: Ponto -> Gerar escalas (somente este funcionário)."""
         self.abrir("gerar")
+        self.log(f"  Passo 16: Gerar escala do funcionário {cod_func}, período {periodo}")
         self.clicar("ge_aba_func")
         self.preencher("ge_intervalo_de", cod_func, "{TAB}")
         self.preencher("ge_intervalo_ate", cod_func, "{TAB}")
@@ -1425,31 +1554,65 @@ class Driver:
             self.avisos()
             if not user32.IsWindow(h) or not user32.IsWindowVisible(h):
                 self.atual.pop("gerar", None)
+                self.log("  Passo 16 ✔ escala gerada")
                 return
             if user32.IsWindowEnabled(h):
                 break
             self.espera(0.5)
         self.avisos(esperar=1.0)
         self.fechar("gerar", "ge_sair")
+        self.log("  Passo 16 ✔ escala gerada")
 
     def manutencao(self, cod_func: int, periodo: str, dias_apagar: int,
-                   ajustes: list[tuple[int, int, str]]):
-        """Passos 17-19: apaga o horário por dia dos dias antigos e aplica trocas de DSR."""
-        self.abrir("manutencao")
+                   ajustes: list[tuple[int, int, str]], nome: str = "", inicio: str = ""):
+        """Passos 17–18: Manutenção do cartão > apaga o horário por dia dos dias que ficam no horário antigo.
+        Acha tudo lendo a tela (Código, coluna Horário, linha de cada data) e confere antes de salvar."""
+        from datetime import datetime as _dt, timedelta as _td
+        h = self.abrir("manutencao")
+        self.log(f"  Passo 17: Manutenção do cartão do funcionário {cod_func}")
+        pal = self._ler_tela(h)
+        l, t, r, b = ret(h)
+        rot = [p for p in pal if re.fullmatch(r"C.d[il1]go:?", p[0], re.I) and p[2] < t + (b - t) * 0.2]
+        if not rot:
+            raise ErroBot("Passo 17: não achei o campo Código na Manutenção do cartão. Não mexi em nada.")
+        _, x, y, w, _, _ = min(rot, key=lambda p: (p[2], p[1]))
+        self._ponto_auto("mc_codigo", h, x + w // 2 + 55, y)
         self.preencher("mc_codigo", cod_func, self.cfg.k("carregar_codigo"))
-        self.espera(1.0)
+        self.espera(2.5)
         self.avisos()
-        if self.cfg.o("definir_periodo_manutencao"):
-            self.preencher("mc_periodo", periodo, self.cfg.k("carregar_codigo"))
-            self.espera(1.0)
+        pal = self._ler_tela(h)
+        if nome:
+            topo = [p[0] for p in pal if p[2] < t + (b - t) * 0.25 and p[1] < l + (r - l) * 0.3]
+            if not any(self._parece(p, nome.split()[0]) for p in topo):
+                self.fechar_descartando("manutencao", h)
+                raise ErroBot(f"Passo 17: a Manutenção não mostra '{nome}' (li: {' '.join(topo)[:80]}). Não mexi em nada.")
         if dias_apagar > 0:
-            self.clicar("mc_linha1_horario")
-            self.teclas(self.cfg.k("mc_inicio_grade"))
-            self.clicar("mc_linha1_horario")
+            cab = [p for p in pal if p[0] in ("Horário", "Horario")]
+            if not cab:
+                raise ErroBot("Passo 17: não achei a coluna 'Horário' na Manutenção. Não mexi em nada.")
+            x_h = min(cab, key=lambda p: p[2])[1]
+            d0 = _dt.strptime(inicio, "%d/%m/%Y")
+            datas = [(d0 + _td(days=i)).strftime("%d/%m") for i in range(dias_apagar)]
+            ys = {p[0][:5]: p[2] for p in pal if re.fullmatch(r"\d{2}/\d{2}", p[0][:5]) and p[1] < x_h}
+            if datas[0] not in ys:
+                raise ErroBot(f"Passo 17: não achei a linha do dia {datas[0]} na Manutenção. Não mexi em nada.")
+            self.foco(h)
+            self._mouse.click(coords=(x_h, ys[datas[0]]))
+            self.espera(0.4)
             seq = self.cfg.k("mc_apagar_e_descer")
-            for i in range(dias_apagar):
+            for _ in datas:
                 self.teclas(seq)
-            self.log(f"  {dias_apagar} dia(s) voltaram para o horário antigo")
+            self.espera(0.8)
+            # confere: nenhum código na coluna Horário nesses dias
+            pal = self._ler_tela(h)
+            ys = {p[0][:5]: p[2] for p in pal if re.fullmatch(r"\d{2}/\d{2}", p[0][:5]) and p[1] < x_h}
+            sobrou = [dt for dt in datas if dt in ys and any(
+                abs(p[2] - ys[dt]) < 7 and abs(p[1] - x_h) < 30 and re.search(r"\d", p[0]) for p in pal)]
+            if sobrou:
+                self.print_tela("manutencao")
+                self.fechar_descartando("manutencao", h)
+                raise ErroBot(f"Passo 17: ainda há horário nos dias {', '.join(sobrou)}. Não salvei.")
+            self.log(f"  Passo 17 ✔ horário por dia apagado de {datas[0]} a {datas[-1]}")
         for idx, cod, dtxt in ajustes:
             self.clicar("mc_linha1_horario")
             self.teclas(self.cfg.k("mc_inicio_grade"))
@@ -1458,8 +1621,20 @@ class Driver:
                 self.teclas("{DOWN}" * idx)
             self.digitar(str(cod))
             self.teclas("{TAB}")
-            self.log(f"  {dtxt}: horário {cod}")
-        self.salvar("mc_salvar")
+            self.log(f"  Passo 19: {dtxt} = horário {cod}")
+        sv = [p for p in pal if re.fullmatch(r"Salvar", self._limpo(p[0]), re.I) and p[2] < t + (b - t) * 0.35]
+        if sv:
+            _, x, y, _, _, _ = min(sv, key=lambda p: p[2])
+            self._ponto_auto("mc_salvar", h, x, y)
+        sr = [p for p in pal if re.fullmatch(r"Sair", self._limpo(p[0]), re.I) and p[2] < t + (b - t) * 0.35]
+        if sr:
+            _, x, y, _, _, _ = min(sr, key=lambda p: p[2])
+            self._ponto_auto("mc_sair", h, x, y)
+        self.clicar("mc_salvar")
+        espera = float(self.cfg.data["tempos"].get("salvar_funcionario", 5))
+        self.espera(espera * float(self.cfg.data["tempos"].get("velocidade", 1)))
+        self.avisos(esperar=1.0)
+        self.log("  Passo 18 ✔ manutenção salva")
         self.fechar("manutencao", "mc_sair")
 
 
@@ -1511,6 +1686,11 @@ class DriverSimulado:
 
     def trocar_quadro_funcionario(self, cod_func, quadro_novo, quadro_antigo, periodo_antigo, nome=""):
         self._p()
+        if not quadro_novo:
+            self._n["qh"] += 1
+            quadro_novo = self._n["qh"]
+            self.log(f"  [sim] 2 cliques na grade > copia o quadro dele > horário novo > Salvar = {quadro_novo}")
+        self.log(f"  [sim] lupa do Horário > Código do horário = {quadro_novo} > Filtrar > OK > Salvar (5s)")
         antigo = quadro_antigo or 1
         if not cod_func:
             self._n["func"] = self._n.get("func", 100) + 1
@@ -1524,7 +1704,7 @@ class DriverSimulado:
         self._p()
         self.log(f"  [sim] Ponto > Gerar escalas: func {cod_func}..{cod_func}, período {periodo} > Salvar")
 
-    def manutencao(self, cod_func, periodo, dias_apagar, ajustes):
+    def manutencao(self, cod_func, periodo, dias_apagar, ajustes, nome="", inicio=""):
         self._p()
         aj = ", ".join(f"{d}={c}" for _, c, d in ajustes)
         self.log(f"  [sim] Manutenção {cod_func}: apaga horário dos {dias_apagar} primeiro(s) dia(s)"

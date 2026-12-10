@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.10.1"
+VERSAO = "1.12.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -1406,6 +1406,7 @@ class App(ctk.CTk):
 
         rotulos_t = {"acao": "Espera após cada ação (s)", "abrir_janela": "Espera ao abrir janela (s)",
                      "abrir_funcionario": "Espera a tela do funcionário (s)",
+                     "salvar_funcionario": "Espera depois de salvar o funcionário (s)",
                      "salvar": "Espera após Salvar (s)", "digitar": "Pausa entre teclas (s)",
                      "timeout_janela": "Tempo máx. esperando janela (s)",
                      "timeout_gerar": "Tempo máx. do Gerar escala (s)"}

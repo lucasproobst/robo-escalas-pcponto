@@ -19,6 +19,8 @@ JANELAS = {
                           "titulo": r"^(Pesquisa|Consulta|Localizar).*funcion|^Funcion.rios$"},
     "funcionario": {"nome": "Cadastro de funcionários (edição)",         "titulo": r"^Cadastro de funcion.rios",
                     "assinatura": [r"Mensalista|Estagi.rio"]},
+    "quadro_busca": {"nome": "Lista 'Quadro de horários' (lupa do campo Horário)",
+                     "titulo": r"^Quadro de hor.rios\s*\("},
     "gerar":       {"nome": "Gerar escala",                     "titulo": r"^Gerar escala",
                     "assinatura": [r"Sobrescrever"], "sem": [r"Sobreaviso", r"Ignorar horas"]},
     "manutencao":  {"nome": "Manutenção do cartão",             "titulo": r"^Manuten..o do cart.o",
@@ -93,6 +95,7 @@ PONTOS = {
     "fu_nome":            ("funcionario", "Campo Nome", 0.318, 0.1855),
     "fu_aba_principal":   ("funcionario", "Aba 'Principal'", 0.0695, 0.134),
     "fu_horario":         ("funcionario", "Campo 'Horário' (código do quadro)", 0.607, 0.263),
+    "fu_horario_lupa":    ("funcionario", "Lupa ao lado do campo 'Horário'", 0.658, 0.262),
     "fu_aba_horarios":    ("funcionario", "Aba 'Horários'", 0.624, 0.136),
     "fu_hor_linha1":      ("funcionario", "Aba Horários – 1ª linha, coluna 'Data inicial'", 0.133, 0.204),
     "fu_grade_ini":       ("funcionario", "Grade de horários – canto de CIMA à ESQUERDA (no 'Dia')", 0.524, 0.297),
@@ -100,6 +103,12 @@ PONTOS = {
     "fu_salvar":          ("funcionario", "Botão Salvar", 0.701, 0.954),
     "fu_sair":            ("funcionario", "Botão Sair", 0.928, 0.954),
 
+    "qb_procurar_por":    ("quadro_busca", "Caixa 'Procurar por' (embaixo à esquerda)", 0.201, 0.955),
+    "qb_texto":           ("quadro_busca", "Campo de texto ao lado do 'Procurar por'", 0.50, 0.955),
+    "qb_filtrar":         ("quadro_busca", "Botão Filtrar", 0.714, 0.955),
+    "qb_linha1":          ("quadro_busca", "1ª linha da lista", 0.277, 0.094),
+    "qb_ok":              ("quadro_busca", "Botão OK", 0.856, 0.955),
+    "qb_sair":            ("quadro_busca", "Botão Sair", 0.957, 0.955),
     "ge_aba_func":        ("gerar", "Aba 'Func.'", 0.107, 0.252),
     "ge_intervalo_de":    ("gerar", "Intervalo – 1º campo", 0.333, 0.372),
     "ge_intervalo_ate":   ("gerar", "Intervalo – campo 'até'", 0.746, 0.372),
@@ -121,6 +130,7 @@ PADRAO = {
         "acao": 0.35,             # depois de cada clique/tecla
         "abrir_janela": 1.5,      # depois que uma janela abre
         "abrir_funcionario": 5,   # a tela do funcionário demora para carregar
+        "salvar_funcionario": 5,  # o Salvar do funcionário trava um pouco
         "salvar": 1.5,            # depois de clicar em Salvar
         "digitar": 0.03,          # entre teclas
         "timeout_janela": 15,     # máximo esperando uma janela aparecer

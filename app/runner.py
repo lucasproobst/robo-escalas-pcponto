@@ -13,7 +13,7 @@ ETAPAS = {
     "gerar":       "Passo 16: gerar escala",
     "manutencao":  "Passos 17–19: limpar dias antigos e ajustes de DSR na manutenção",
 }
-ETAPAS_PADRAO = {"horario_dia", "funcionario"}
+ETAPAS_PADRAO = {"horario_dia", "funcionario", "gerar", "manutencao"}
 FUNC = {"funcionario", "gerar", "manutencao"}
 
 
@@ -179,7 +179,7 @@ class Runner:
         try:
             if "funcionario" in self.etapas and "funcionario" not in f.etapa_ok:
                 per = f.periodo_antigo()
-                alvo = ("quadro dele com " + p.faixa()) if self.cfg.o("quadro_pelo_funcionario") else p.cod_quadro
+                alvo = f"quadro {p.cod_quadro}" if p.cod_quadro else "quadro dele com " + p.faixa()
                 self.passo(f"Funcionário {f.codigo or f.nome}: trocar para {alvo}"
                            + (f" (antigo até {per[1]})" if per else ""))
                 self.d.horas_esperadas = [h for h in (p.e1, p.s1, p.e2, p.s2) if h]
@@ -205,7 +205,7 @@ class Runner:
                 if dias or aj:
                     self.passo(f"Funcionário {f.codigo or f.nome}: manutenção ({dias} dia(s) antigos"
                                + (f", {len(aj)} ajuste(s)" if aj else "") + ")")
-                    self.d.manutencao(f.codigo, self.job.periodo, dias, aj)
+                    self.d.manutencao(f.codigo, self.job.periodo, dias, aj, f.nome, f.inicio_cartao)
                 f.etapa_ok.append("manutencao")
             faltam = [e for e in ("funcionario", "gerar", "manutencao") if e in self.etapas and e not in f.etapa_ok]
             f.status = "ok" if not faltam else "parcial"
