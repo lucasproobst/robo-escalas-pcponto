@@ -1,11 +1,11 @@
 {
-  "versao": "1.8.0",
-  "notas": "Importa os códigos dos funcionários direto da lista do PcPonto (.txt); quando há nomes repetidos, você escolhe. Se abrir o cadastro errado, pesquisa pelo código.",
+  "versao": "1.9.0",
+  "notas": "Não precisa mais calibrar a tela principal nem a do funcionário: o robô lê a tela e acha sozinho o Pesquisar, o nome na lista, o 'Cadastro' do botão direito e os campos Código, Nome, Horário, Salvar e Sair.",
   "arquivos": {
-    "app.py": "b3d306d73b10d4c548e6f6a134a7edfa3294a563f9d0533fe0857353c85ca786",
+    "app.py": "f82d6da63afa4e7c0dc32e2f91bad40fa6f9a56381c9bdebf64be6ebe51cab3f",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "d1d19cea4aa4b1a1e9a749bfb96a5f07a493c7ca271aa8394187a0919f89443b",
-    "driver.py": "9a34788a3ad21b175b2775d2e7f1d8809af8f0b946ffc4bfcb73ad1ad9070ed6",
+    "driver.py": "5e681b95712907aae7ee72bc598d5f6d353e765fdbd197e6fc9a79abbf72e2c4",
     "runner.py": "41bedfbfe9c070c68f802fd0c4f7efab96ec6b8fe82e95add9c23d970d53d7a5",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }

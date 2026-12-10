@@ -281,7 +281,7 @@ def conferir_horas(txt: str, esperado: list[str]) -> tuple[bool, list[str]]:
 
 
 _PS_OCR = r"""
-param([string]$path)
+param([string]$path, [string]$modo = 'linhas')
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
 $null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
@@ -294,8 +294,53 @@ $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([
 $bmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $eng = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
 $res = Await ($eng.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
-foreach ($l in $res.Lines) { Write-Output $l.Text }
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+if ($modo -eq 'palavras') {
+  $i = 0
+  foreach ($l in $res.Lines) {
+    foreach ($w in $l.Words) { $r = $w.BoundingRect; Write-Output ("{0}`t{1}`t{2}`t{3}`t{4}`t{5}" -f $w.Text,[int]$r.X,[int]$r.Y,[int]$r.Width,[int]$r.Height,$i) }
+    $i++
+  }
+} else { foreach ($l in $res.Lines) { Write-Output $l.Text } }
 """
+
+
+def _rodar_ocr(img, modo: str) -> str:
+    import subprocess
+    pasta = data_dir() / "logs"
+    png = pasta / f"ocr_{modo}.png"
+    img.save(png)
+    ps1 = pasta / "ocr.ps1"
+    ps1.write_text(_PS_OCR, encoding="utf-8-sig")
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps1), str(png), modo],
+                       capture_output=True, timeout=40, creationflags=0x08000000)
+    return r.stdout.decode("utf-8", errors="replace")
+
+
+def parse_palavras(saida: str, x0: int, y0: int, escala: float) -> list[tuple[str, int, int, int, int, int]]:
+    """Saída do OCR -> [(texto, centro_x, centro_y, largura, altura, linha)] em coordenadas da tela."""
+    out = []
+    for l in (saida or "").splitlines():
+        p = l.split("\t")
+        if len(p) != 6:
+            continue
+        try:
+            x, y, w, h, n = (int(float(v)) for v in p[1:])
+        except ValueError:
+            continue
+        out.append((p[0], int(x0 + (x + w / 2) / escala), int(y0 + (y + h / 2) / escala),
+                    int(w / escala), int(h / escala), n))
+    return out
+
+
+def ocr_palavras(x1: int, y1: int, x2: int, y2: int, escala: int = 2):
+    """Palavras visíveis num pedaço da tela, com a posição de cada uma."""
+    from PIL import Image, ImageGrab, ImageOps
+    x1, x2 = min(x1, x2), max(x1, x2)
+    y1, y2 = min(y1, y2), max(y1, y2)
+    img = ImageGrab.grab(bbox=(x1, y1, x2, y2), all_screens=True)
+    img = ImageOps.grayscale(img).resize((img.width * escala, img.height * escala), Image.LANCZOS)
+    return parse_palavras(_rodar_ocr(img, "palavras"), x1, y1, escala)
 
 
 def ocr_regiao(x1: int, y1: int, x2: int, y2: int) -> str:
@@ -396,6 +441,8 @@ class Driver:
     def xy(self, chave: str) -> tuple[int, int]:
         janela = PONTOS[chave][0]
         if chave in self.OBRIGATORIOS and not self.cfg.calibrado(chave):
+            self._tentar_achar(chave)
+        if chave in self.OBRIGATORIOS and not self.cfg.calibrado(chave):
             raise ErroBot(f"Segurança: o ponto '{PONTOS[chave][1]}' ({JANELAS[janela]['nome']}) ainda não foi "
                           f"calibrado. Não cliquei em nada. Calibre essa tela e rode de novo.")
         h = self.atual.get(janela)
@@ -406,12 +453,23 @@ class Driver:
             h = self.achar(janela, timeout=3)
         return self.cfg.resolver(chave, ret(h))
 
-    OBRIGATORIOS = {"pr_pesquisar", "pr_primeiro_func", "fu_horario", "fu_codigo", "fu_nome", "fu_salvar",
-                    "fu_sair"}
+    def _tentar_achar(self, chave: str):
+        try:
+            janela = PONTOS[chave][0]
+            if janela == "funcionario" and self.atual.get("funcionario"):
+                self.auto_edicao(self.atual["funcionario"])
+            elif chave == "pr_pesquisar":
+                self.auto_pesquisar(self.achar("principal"))
+        except Exception as e:
+            self.log(f"  (não consegui ler a tela: {e})")
+
+    OBRIGATORIOS = {"pr_pesquisar", "fu_horario", "fu_codigo", "fu_nome", "fu_salvar", "fu_sair"}
 
     def clicar(self, chave: str, duplo=False):
         self.ctl.checkpoint()
         janela = PONTOS[chave][0]
+        if chave in self.OBRIGATORIOS and not self.cfg.calibrado(chave):
+            self._tentar_achar(chave)
         if chave in self.OBRIGATORIOS and not self.cfg.calibrado(chave):
             raise ErroBot(f"Segurança: o ponto '{PONTOS[chave][1]}' ({JANELAS[janela]['nome']}) ainda não foi "
                           f"calibrado. Não cliquei em nada. Calibre essa tela e rode de novo.")
@@ -819,14 +877,112 @@ class Driver:
         self.fechar("quadro", "qh_sair")
         return novo
 
+    # ================================================================ achar sozinho (leitura da tela)
+    def _ponto_auto(self, chave: str, h: int, x: int, y: int):
+        l, t, _, _ = ret(h)
+        self.cfg.data["pontos"][chave] = {"px": x - l, "py": y - t, "auto": True}
+        self.cfg.save()
+
+    def _ler_tela(self, h: int):
+        self.foco(h)
+        l, t, r, b = ret(h)
+        return ocr_palavras(l, t, r, b)
+
+    @staticmethod
+    def _limpo(txt: str) -> str:
+        return txt.replace("&", "").strip()
+
+    def _botao(self, h: int, rx: str) -> int | None:
+        for c in filhos(h):
+            if user32.IsWindowVisible(c) and re.fullmatch(rx, self._limpo(texto_hwnd(c)), re.I):
+                return c
+        return None
+
+    def _edit_a_direita(self, h: int, x: int, y: int, max_dist: int = 400) -> int | None:
+        melhor, md = None, 10 ** 9
+        for c in filhos(h):
+            if not user32.IsWindowVisible(c) or "edit" not in classe(c).lower():
+                continue
+            l, t, r, b = ret(c)
+            if t - 6 <= y <= b + 6 and l >= x - 5 and l - x < max_dist and (l - x) < md:
+                melhor, md = c, l - x
+        return melhor
+
+    def auto_edicao(self, h: int) -> list[str]:
+        """Acha na tela do funcionário: Código, Nome, Horário (campos ao lado dos rótulos), abas,
+        Salvar e Sair (botões pelo texto). Grava como calibrado."""
+        achados = []
+        for chave, rx in (("fu_salvar", r"Salvar"), ("fu_sair", r"Sair")):
+            b = self._botao(h, rx)
+            if b:
+                l, t, r, bb = ret(b)
+                self._ponto_auto(chave, h, (l + r) // 2, (t + bb) // 2)
+                achados.append(chave)
+        pal = self._ler_tela(h)
+        for chave, rx in (("fu_codigo", r"C.digo:?"), ("fu_nome", r"Nome:?"), ("fu_horario", r"Hor.rio:?")):
+            for txt, x, y, w, _, _ in sorted(pal, key=lambda p: (p[2], p[1])):
+                if re.fullmatch(rx, txt, re.I):
+                    e = self._edit_a_direita(h, x + w // 2, y)
+                    if e:
+                        l, t, r, b = ret(e)
+                        self._ponto_auto(chave, h, l + min(30, (r - l) // 2), (t + b) // 2)
+                        achados.append(chave)
+                        break
+        for chave, rx in (("fu_aba_principal", r"Principal"), ("fu_aba_horarios", r"Hor.rios")):
+            ms = [p for p in pal if re.fullmatch(rx, p[0], re.I)]
+            if ms:
+                _, x, y, _, _, _ = min(ms, key=lambda p: p[2])
+                self._ponto_auto(chave, h, x, y)
+                achados.append(chave)
+        self.log(f"  (achei sozinho na tela do funcionário: {', '.join(achados) or 'nada'})")
+        return achados
+
+    def auto_pesquisar(self, principal: int) -> bool:
+        for txt, x, y, w, _, _ in self._ler_tela(principal):
+            if re.fullmatch(r"Pesquisar", txt, re.I):
+                alvo = hwnd_no_ponto(x, y)
+                if not (alvo and "edit" in classe(alvo).lower()):
+                    e = self._edit_a_direita(principal, x + w // 2, y, 300)
+                    if e:
+                        l, t, r, b = ret(e)
+                        x, y = (l + r) // 2, (t + b) // 2
+                self._ponto_auto("pr_pesquisar", principal, x, y)
+                self.log("  (achei sozinho o campo Pesquisar)")
+                return True
+        return False
+
+    def achar_nome_na_lista(self, principal: int, busca: str) -> tuple[int, int] | None:
+        """Depois de pesquisar, lê a tela principal e acha o nome do funcionário na lista."""
+        import unicodedata
+
+        def norm(t):
+            return "".join(c for c in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(c) != "Mn")
+        alvo = norm(busca.split()[0]) if not busca.isdigit() else busca
+        px, py = self.xy("pr_pesquisar") if self.cfg.calibrado("pr_pesquisar") else (-999, -999)
+        achados = [(x, y) for txt, x, y, _, _, _ in self._ler_tela(principal)
+                   if norm(txt).strip(".,:") == alvo and not (abs(y - py) < 15 and abs(x - px) < 250)]
+        return min(achados, key=lambda p: (p[1], p[0])) if achados else None
+
+    def clicar_cadastro_no_menu(self, x: int, y: int) -> bool:
+        for txt, cx, cy, _, _, _ in ocr_palavras(x - 40, y - 60, x + 420, y + 480):
+            if re.fullmatch(r"Cadastro", txt, re.I):
+                self.log("    · item 'Cadastro' do menu")
+                self._mouse.click(coords=(cx, cy))
+                return True
+        return False
+
     def conferir_grade(self, horas: list[str]) -> tuple[bool | None, str]:
         """Lê a grade Seg–Sáb do cadastro do funcionário na tela e compara com o horário novo."""
         try:
             self.clicar("fu_aba_principal")
             self.espera(0.8)
-            x1, y1 = self.xy("fu_grade_ini")
-            x2, y2 = self.xy("fu_grade_fim")
-            txt = ocr_regiao(x1, y1, x2, y2)
+            if self.cfg.calibrado("fu_grade_ini") and self.cfg.calibrado("fu_grade_fim"):
+                x1, y1 = self.xy("fu_grade_ini")
+                x2, y2 = self.xy("fu_grade_fim")
+            else:
+                x1, y1, x2, y2 = ret(self.atual["funcionario"])
+            txt = "\n".join(l for l in ocr_regiao(x1, y1, x2, y2).splitlines()
+                            if re.match(r"\s*(Seg|Ter|Qua|Qui|Sex|S.b|Dom)\b", l, re.I))
         except Exception as e:
             return None, f"não consegui ler a grade ({e})"
         ok, lidas = conferir_horas(txt, [h for h in horas if h])
@@ -867,10 +1023,22 @@ class Driver:
         self.preencher("pr_pesquisar", busca, "{ENTER}")
         self.espera(1.5)
         self.avisos()
+        pos = None
+        try:
+            pos = self.achar_nome_na_lista(principal, busca)
+        except Exception as e:
+            self.log(f"  (não consegui ler a lista: {e})")
+        if pos:
+            self.log(f"  achei '{busca.split()[0]}' na lista")
+        elif self.cfg.calibrado("pr_primeiro_func"):
+            pos = self.xy("pr_primeiro_func")
+        else:
+            self.print_tela("lista")
+            raise ErroBot(f"Pesquisei '{busca}', mas não achei o nome na lista da tela principal. Não cliquei em nada.")
         for tentativa in ("botão direito > Cadastro", "dois cliques", "Enter"):
             antes = set(candidatos(self.meu_pid, self.pid))
             self.foco(principal)
-            x, y = self.xy("pr_primeiro_func")
+            x, y = pos
             if tentativa == "dois cliques":
                 self.log("    · dois cliques no nome do funcionário")
                 self._mouse.double_click(coords=(x, y))
@@ -883,11 +1051,15 @@ class Driver:
                 self.espera(0.3)
                 self._mouse.click(button="right", coords=(x, y))
                 self.espera(0.8)
-                if self.cfg.calibrado("pr_item_cadastro"):
-                    self.log("    · item 'Cadastro' do menu")
+                ok = False
+                try:
+                    ok = self.clicar_cadastro_no_menu(x, y)
+                except Exception:
+                    pass
+                if not ok and self.cfg.calibrado("pr_item_cadastro"):
                     xi, yi = self.xy("pr_item_cadastro")
                     self._mouse.click(coords=(xi, yi))
-                else:
+                elif not ok:
                     self.teclas(self.cfg.k("pr_menu_cadastro"))
             h = self._edicao_abriu(antes, {principal})
             if h:
@@ -896,8 +1068,8 @@ class Driver:
             self.teclas("{ESC}")
             self.log(f"  {tentativa} não abriu a edição")
         self.print_tela("funcionario")
-        raise ErroBot(f"Não consegui abrir a edição de '{busca}'. Calibre na janela principal o campo "
-                      f"'Pesquisar' e o 1º funcionário da lista.")
+        raise ErroBot(f"Não consegui abrir a edição de '{busca}' (botão direito > Cadastro, dois cliques e "
+                      f"Enter não abriram).")
 
     def abrir_funcionario(self, cod_func: int, nome: str = "") -> int:
         """Abre a tela de edição do funcionário (pela tela principal ou pelo menu)."""
