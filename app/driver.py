@@ -472,6 +472,12 @@ class Driver:
     # numa tela real do PcPonto (tamanho fixo), então valem sem calibrar.
     OBRIGATORIOS = {"pr_pesquisar"}
 
+    BOTOES = {k: rx for k, rx in [
+        ("fu_salvar", r"Salvar"), ("fu_sair", r"Sair"), ("hd_salvar", r"Salvar"), ("hd_sair", r"Sair"),
+        ("hd_novo", r"Novo"), ("es_salvar", r"Salvar"), ("es_sair", r"Sair"), ("es_novo", r"Novo"),
+        ("qh_salvar", r"Salvar"), ("qh_sair", r"Sair"), ("ge_salvar", r"Salvar"), ("ge_sair", r"Sair"),
+        ("mc_salvar", r"Salvar"), ("mc_sair", r"Sair"), ("qb_ok", r"OK"), ("qb_sair", r"Sair")]}
+
     def clicar(self, chave: str, duplo=False):
         self.ctl.checkpoint()
         janela = PONTOS[chave][0]
@@ -490,6 +496,21 @@ class Driver:
             raise ErroBot(f"A tela '{JANELAS[janela]['nome']}' fechou no meio do cadastro.")
         self.foco(h)
         x, y = self.xy(chave)
+        rx_bt = self.BOTOES.get(chave)
+        if rx_bt:                                  # botão: acha pelo texto escrito nele (não pela posição)
+            b = self._botao(h, rx_bt)
+            if b:
+                l, t, r, bb = ret(b)
+                x, y = (l + r) // 2, (t + bb) // 2
+        alvo = hwnd_no_ponto(x, y)
+        txt_alvo = self._limpo(texto_hwnd(alvo)) if alvo else ""
+        if re.search(r"exclu|apagar|delet|remover", txt_alvo, re.I):
+            raise ErroBot(f"Segurança: no lugar de '{PONTOS[chave][1]}' está o botão '{txt_alvo}'. "
+                          f"Não cliquei. Nada foi excluído.")
+        if rx_bt and alvo and txt_alvo and not re.fullmatch(rx_bt, txt_alvo, re.I) and \
+                re.search(r"button", classe(alvo), re.I):
+            raise ErroBot(f"Segurança: ia clicar em '{PONTOS[chave][1]}', mas o botão ali é '{txt_alvo}'. "
+                          f"Não cliquei.")
         self.log(f"    · {PONTOS[chave][1]}")
         if duplo:
             self._mouse.double_click(coords=(x, y))
@@ -619,16 +640,26 @@ class Driver:
                     self.log(f"  ⚠ Janela '{tit}' {('– ' + msg) if msg else ''}"
                              f"{(' (print: ' + shot + ')') if shot else ''}")
                     vistos.append(f"{tit} {msg}".strip())
-                    if re.search(r"\berro\b|error", tit + " " + msg, re.I):
+                    tudo = tit + " " + msg
+                    if re.search(r"exclu|apag|delet|remov|elimin", tudo, re.I):
+                        self.foco(h)
+                        self.teclas("n")                  # NÃO
+                        self.espera(0.6)
+                        if user32.IsWindow(h) and user32.IsWindowVisible(h):
+                            self.teclas("{ESC}")
+                        raise ErroBot(f"Segurança: o PcPonto perguntou '{msg or tit}'. Respondi NÃO e parei.")
+                    if re.search(r"\berro\b|error", tudo, re.I):
                         self.foco(h)
                         self.teclas("{ENTER}")
                         raise ErroBot(f"O PcPonto mostrou um erro: {tit} {msg}")
-                    if self.cfg.o("confirmar_avisos"):
+                    seguro = re.search(r"salv|grava|sucesso|conclu|atualiz|gerad|alterad", msg, re.I)
+                    if self.cfg.o("confirmar_avisos") and seguro:
                         self.foco(h)
                         self.teclas("{ENTER}")
                         achou = True
                     else:
-                        raise ErroBot(f"Janela de aviso aberta: {tit}")
+                        raise ErroBot(f"O PcPonto abriu um aviso que não reconheço ('{msg or tit}'). "
+                                      f"Não respondi; parei para você ver.")
             if not achou and time.time() >= fim:
                 break
             self.espera(0.3)
@@ -651,7 +682,7 @@ class Driver:
         self.teclas("n")
         self.espera(0.5)
         if self._popups():
-            self.teclas("{ENTER}")
+            self.teclas("{ESC}")
             self.espera(0.5)
         return True
 
@@ -1176,6 +1207,44 @@ class Driver:
         self.espera(1.0)
         return antigo, novo
 
+    def preencher_aba_horarios(self, hf: int, periodo: tuple[str, str], antigo: int):
+        """Passo 14 clicando em cada célula (o Tab do PcPonto sai da grade): Data inicial, Data final e
+        Código na linha do período (ou na linha nova). Confere lendo a tela antes de seguir."""
+        l, t, r, b = ret(hf)
+        esc = (b - t) / 566.0
+        pal = ocr_palavras(l, t + int((b - t) * 0.12), r, t + int((b - t) * 0.6))
+        cab = {k: [p for p in pal if re.fullmatch(rx, p[0], re.I)] for k, rx in
+               (("ini", r"inicial"), ("fim", r"final"), ("cod", r"C.d[il1]go"))}
+        if not all(cab.values()):
+            self.print_tela("aba_horarios")
+            self.fechar_descartando("funcionario", hf)
+            raise ErroBot("Passo 14: não achei as colunas 'Data inicial / Data final / Código' na aba Horários. "
+                          "Não salvei nada.")
+        y_cab = min(p[2] for v in cab.values() for p in v)
+        x_ini = min(cab["ini"], key=lambda p: p[2])[1]
+        x_fim = min(cab["fim"], key=lambda p: p[2])[1] - int(20 * esc)
+        x_cod = min(cab["cod"], key=lambda p: p[2])[1] - int(22 * esc)
+        alt = int(17 * esc) or 17
+        datas = sorted({p[2] for p in pal if re.fullmatch(r"\d{2}/\d{2}/\d{4}", p[0]) and p[2] > y_cab + 5})
+        y_linha = None
+        for p in pal:                                   # linha que já começa com a data inicial (incompleta)
+            if p[0] == periodo[0] and p[2] > y_cab + 5:
+                y_linha = p[2]
+        if y_linha is None:
+            y_linha = (max(datas) if datas else y_cab) + alt
+        self.log(f"  aba Horários: colunas em x={x_ini},{x_fim},{x_cod}; linha y={y_linha}")
+        for x, valor in ((x_ini, periodo[0]), (x_fim, periodo[1]), (x_cod, str(antigo))):
+            self.foco(hf)
+            self._mouse.click(coords=(x, y_linha))
+            self.espera(0.4)
+            self.teclas("{HOME}+{END}")
+            self.digitar(valor)
+            self.espera(0.3)
+        self._mouse.click(coords=(x_ini, y_linha))      # sai da última célula (grava o Código)
+        self.espera(0.8)
+        self.avisos()
+        self.conferir_aba_horarios(hf, periodo, antigo)
+
     def conferir_aba_horarios(self, hf: int, periodo: tuple[str, str], antigo: int):
         """Passo 14: confere na tela a linha digitada (data inicial, data final e código antigo)."""
         try:
@@ -1592,25 +1661,8 @@ class Driver:
                               f"{' '.join(self.horas_esperadas)} ({info}). Não salvei nada.")
         if periodo_antigo:                                          # passos 13-14
             self.clicar("fu_aba_horarios")
-            self.clicar("fu_hor_linha1")
-            self.teclas("{F2}")
-            self.espera(0.3)
-            x, y = self.xy("fu_hor_linha1")
-            h = hwnd_no_ponto(x, y)
-            conteudo = texto_hwnd(h).strip() if h and "inplace" in classe(h).lower() else None
-            self.teclas("{ESC}")
-            if conteudo is None or re.search(r"\d", conteudo):
-                self.log("  aba Horários já tem linhas – indo para uma linha nova")
-                self.teclas(self.cfg.k("fu_ir_para_linha_nova"))
-            prox = self.cfg.k("fu_proximo_campo")
-            self.digitar(periodo_antigo[0])
-            self.teclas(prox)
-            self.digitar(periodo_antigo[1])
-            self.teclas(prox)
-            self.digitar(str(antigo))
-            self.teclas(prox)
             self.espera(0.8)
-            self.conferir_aba_horarios(hf, periodo_antigo, antigo)
+            self.preencher_aba_horarios(hf, periodo_antigo, antigo)
             self.log(f"  Passo 13–14 ✔ aba Horários: {periodo_antigo[0]} a {periodo_antigo[1]} = quadro {antigo}")
         if periodo_antigo:
             self.clicar("fu_aba_principal")

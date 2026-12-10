@@ -1,11 +1,11 @@
 {
-  "versao": "1.13.0",
-  "notas": "Funcionário: digita o código do quadro no campo Horário + Enter, confere o campo e clica em Salvar (sem lupa).",
+  "versao": "1.13.1",
+  "notas": "SEGURANÇA: botões achados pelo texto (Salvar/Sair), nunca clica em 'Excluir' e responde NÃO a qualquer pergunta de exclusão. Aba Horários preenchida clicando em cada célula (Data inicial, Data final, Código) e conferida antes de salvar.",
   "arquivos": {
-    "app.py": "c99591721bd1f80caf019932f627a3b94d319efa6f5df7051346be87d5e285b0",
+    "app.py": "aa16e3e63d386499df00fe9618dae4c81580571a3be0beea3d16c63a6fe13dfc",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "a9617127b3069a29b1fdb75c3910a351e103facf5cd8d446916b6c2552be58eb",
-    "driver.py": "eb37e59c757b9376bc426a861d6de8956306924766ec2d6fa41e403b9ec8b98d",
+    "driver.py": "36084c74b02e919760d4eedbe1f8a3fdd157a8c5bb30f456c47cf8ba10b4892b",
     "runner.py": "7a3bd1d24543c8db10fa818fbdb2f5bfd150364cb8932065167153706aa0fe1c",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }

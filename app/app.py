@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.13.0"
+VERSAO = "1.13.1"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
