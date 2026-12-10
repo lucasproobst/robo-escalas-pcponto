@@ -160,6 +160,8 @@ if IS_WIN:
             k32.CloseHandle(hp)
 
     POPUPS = ("TMessageForm", "#32770")
+    DICAS = ("THintWindow", "TToolTip", "tooltips_class32", "#32768", "TPUtilWindow", "TJvHintWindow",
+             "TcxHintWindow", "SysShadow")
     IGNORAR = ("Chrome_WidgetWin_1", "MozillaWindowClass", "CabinetWClass", "Notepad", "ApplicationFrameWindow")
 
     GWL_STYLE, WS_CAPTION = -16, 0x00C00000
@@ -189,7 +191,8 @@ if IS_WIN:
             if not m:
                 return []
             pid = pid_de(m)
-        topo = [h for h in janelas_topo() if pid_de(h) == pid and pid != excluir_pid]
+        topo = [h for h in janelas_topo() if pid_de(h) == pid and pid != excluir_pid
+                and classe(h) not in DICAS and (tem_titulo_barra(h) or classe(h) in POPUPS)]
         out = [h for h in topo if not eh_principal(h)]
         for h in topo:
             out += [c for c in filhos(h) if user32.IsWindowVisible(c) and tem_titulo_barra(c)]
@@ -1133,9 +1136,11 @@ class Driver:
         hq = None
         fim = time.time() + 12
         while time.time() < fim and not hq:
-            novas = [w for w in candidatos(self.meu_pid, self.pid)
-                     if w not in antes and w != hf and classe(w) not in POPUPS and not eh_principal(w)]
-            hq = novas[0] if novas else procurar("quadro", self.meu_pid, self.pid, None, forte=True)
+            hq = procurar("quadro", self.meu_pid, self.pid, None, forte=True)
+            if not hq:
+                novas = [w for w in candidatos(self.meu_pid, self.pid)
+                         if w not in antes and w != hf and classe(w) not in POPUPS and not eh_principal(w)]
+                hq = novas[0] if novas else None
             if hq == hf:
                 hq = None
             if not hq:
@@ -1143,8 +1148,14 @@ class Driver:
         if not hq:
             self.print_tela("grade")
             raise ErroBot("Dei dois cliques na grade de horários, mas a tela do quadro não abriu.")
-        self.atual["quadro"] = hq
         self.espera(self.cfg.t("abrir_janela") + 1)
+        if not (user32.IsWindow(hq) and user32.IsWindowVisible(hq)):
+            hq = procurar("quadro", self.meu_pid, self.pid, None, forte=True)
+            if not hq:
+                self.print_tela("grade")
+                raise ErroBot("A tela do quadro abriu e fechou sozinha depois dos dois cliques na grade.")
+        self.log(f"  tela do quadro: '{titulo(hq)}'")
+        self.atual["quadro"] = hq
         self.foco(hq)
         antigo = self.ler_int("qh_codigo")
         self.log(f"  quadro do funcionário aberto: {antigo}")

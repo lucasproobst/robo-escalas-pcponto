@@ -1,11 +1,11 @@
 {
-  "versao": "1.10.0",
-  "notas": "Segue o tutorial na tela do funcionário: 2 cliques na grade de horários abrem o quadro DELE, o robô copia, coloca o horário novo (Seg–Sáb), salva e coloca o código novo no campo Horário. Cada funcionário mantém as configurações do quadro dele.",
+  "versao": "1.10.1",
+  "notas": "Ignora as dicas (caixinhas amarelas) do PcPonto ao procurar telas e reconhece a tela do quadro pelo título.",
   "arquivos": {
-    "app.py": "6101af7564b03ac9e391d8ccaaf9ec95a08b6791153dbf8fbe1c71ecd1cae422",
+    "app.py": "7961676af61921ca0f75d4104bc90c3b0e2b4152bb7f151c2108c3c9c5ab16c0",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "c61d1a59b7eeef910116e8d07114fb0af977ffe10c0d79844fa8e0db03cb4376",
-    "driver.py": "5284aeb113c195510f96ebdb6f745b41ac91dbc6c4d35ec79bc06000aab31c22",
+    "driver.py": "b96090384f4bf1e4872dfd347014875aa29dff232865a00d51538487dd591553",
     "runner.py": "34f7a7129385ef7c47076f14bed1d7ef334e546a8b2f6dd7c8b9ade3d5d357a1",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
