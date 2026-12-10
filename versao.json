@@ -1,11 +1,11 @@
 {
-  "versao": "1.9.1",
-  "notas": "Acha o nome do funcionário na lista mesmo com a leitura imperfeita (negrito, nome cortado), tenta de novo e, em último caso, usa o 1º item da lista (confere o nome antes de alterar).",
+  "versao": "1.9.2",
+  "notas": "Tela do funcionário: acha e lê Código, Nome, Horário, Salvar e Sair pela leitura da tela quando o PcPonto desenha os campos.",
   "arquivos": {
-    "app.py": "d21c7fb74dc6d3412b335e2a6a0d2eddf584e0951d4273f15b6218aefd3a7cd2",
+    "app.py": "10aca5c12c639b1b44e2e2a3be312882d24b575c55965b9a31a134a9ba22dd28",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "d1d19cea4aa4b1a1e9a749bfb96a5f07a493c7ca271aa8394187a0919f89443b",
-    "driver.py": "14342b8b01dbe720d36c457b1a57c2e742fe2887d86e942c905b0c7020377384",
+    "driver.py": "1f312b4b8d1a2ce00bf722e2d85be546b14da62ba581ad2c437cc54bc46d2bcf",
     "runner.py": "41bedfbfe9c070c68f802fd0c4f7efab96ec6b8fe82e95add9c23d970d53d7a5",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }

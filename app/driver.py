@@ -509,10 +509,20 @@ class Driver:
         if depois:
             self.teclas(depois)
 
+    CAMPOS_OCR = {"fu_codigo", "fu_nome", "fu_horario"}
+
     def ler(self, chave: str) -> str:
         x, y = self.xy(chave)
         h = hwnd_no_ponto(x, y)
-        return texto_hwnd(h).strip() if h else ""
+        txt = texto_hwnd(h).strip() if h else ""
+        eh_campo = bool(h) and re.search(r"edit|combo|memo", classe(h), re.I)
+        if chave in self.CAMPOS_OCR and (not eh_campo or not txt):
+            try:                                   # campo desenhado: lê o que aparece na tela
+                pal = ocr_palavras(x - 40, y - 13, x + 300, y + 13, escala=3)
+                txt = " ".join(p[0] for p in sorted(pal, key=lambda p: p[1])).strip()
+            except Exception:
+                pass
+        return txt
 
     def ler_int(self, chave: str) -> int | None:
         m = re.search(r"\d+", self.ler(chave))
@@ -909,8 +919,8 @@ class Driver:
         return melhor
 
     def auto_edicao(self, h: int) -> list[str]:
-        """Acha na tela do funcionário: Código, Nome, Horário (campos ao lado dos rótulos), abas,
-        Salvar e Sair (botões pelo texto). Grava como calibrado."""
+        """Acha na tela do funcionário: Código, Nome, Horário (o campo ao lado de cada rótulo), as abas,
+        Salvar e Sair. Primeiro pelos controles do Windows; se não der, pela leitura da tela."""
         achados = []
         for chave, rx in (("fu_salvar", r"Salvar"), ("fu_sair", r"Sair")):
             b = self._botao(h, rx)
@@ -919,15 +929,28 @@ class Driver:
                 self._ponto_auto(chave, h, (l + r) // 2, (t + bb) // 2)
                 achados.append(chave)
         pal = self._ler_tela(h)
-        for chave, rx in (("fu_codigo", r"C.digo:?"), ("fu_nome", r"Nome:?"), ("fu_horario", r"Hor.rio:?")):
-            for txt, x, y, w, _, _ in sorted(pal, key=lambda p: (p[2], p[1])):
-                if re.fullmatch(rx, txt, re.I):
-                    e = self._edit_a_direita(h, x + w // 2, y)
-                    if e:
-                        l, t, r, b = ret(e)
-                        self._ponto_auto(chave, h, l + min(30, (r - l) // 2), (t + b) // 2)
-                        achados.append(chave)
-                        break
+        l0, t0, r0, b0 = ret(h)
+        for chave, rx in (("fu_salvar", r"Salvar"), ("fu_sair", r"Sair")):
+            if chave in achados:
+                continue
+            ms = [p for p in pal if re.fullmatch(rx, self._limpo(p[0]), re.I) and p[2] > t0 + (b0 - t0) * 0.6]
+            if ms:
+                _, x, y, _, _, _ = max(ms, key=lambda p: p[2])
+                self._ponto_auto(chave, h, x, y)
+                achados.append(chave + "(tela)")
+        for chave, rx in (("fu_codigo", r"C.d[il1]go:?"), ("fu_nome", r"Nome:?"), ("fu_horario", r"Hor.r[il1]o:?")):
+            for txt, x, y, w, hh, _ in sorted(pal, key=lambda p: (p[2], p[1])):
+                if not re.fullmatch(rx, txt, re.I):
+                    continue
+                e = self._edit_a_direita(h, x + w // 2, y)
+                if e:
+                    l, t, r, b = ret(e)
+                    self._ponto_auto(chave, h, l + min(30, (r - l) // 2), (t + b) // 2)
+                    achados.append(chave)
+                else:                              # campo desenhado: um pouco à direita do rótulo
+                    self._ponto_auto(chave, h, x + w // 2 + 45, y)
+                    achados.append(chave + "(tela)")
+                break
         for chave, rx in (("fu_aba_principal", r"Principal"), ("fu_aba_horarios", r"Hor.rios")):
             ms = [p for p in pal if re.fullmatch(rx, p[0], re.I)]
             if ms:
@@ -935,6 +958,10 @@ class Driver:
                 self._ponto_auto(chave, h, x, y)
                 achados.append(chave)
         self.log(f"  (achei sozinho na tela do funcionário: {', '.join(achados) or 'nada'})")
+        if not {"fu_codigo", "fu_horario"} <= {a.split("(")[0] for a in achados}:
+            classes = sorted({classe(c) for c in filhos(h) if user32.IsWindowVisible(c)})[:15]
+            self.log(f"  (diagnóstico: li na tela: {' '.join(p[0] for p in pal[:45])})")
+            self.log(f"  (diagnóstico: controles: {', '.join(classes)})")
         return achados
 
     def auto_pesquisar(self, principal: int) -> bool:
