@@ -3,7 +3,7 @@
   "notas": "Importa os códigos dos funcionários direto da lista do PcPonto (.txt); quando há nomes repetidos, você escolhe. Se abrir o cadastro errado, pesquisa pelo código.",
   "arquivos": {
     "app.py": "b3d306d73b10d4c548e6f6a134a7edfa3294a563f9d0533fe0857353c85ca786",
-    "model.py": "5f9c0eb7fd1b655257981f8565be5872b72ad8af7559c4a284035233291d326a",
+    "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "d1d19cea4aa4b1a1e9a749bfb96a5f07a493c7ca271aa8394187a0919f89443b",
     "driver.py": "9a34788a3ad21b175b2775d2e7f1d8809af8f0b946ffc4bfcb73ad1ad9070ed6",
     "runner.py": "41bedfbfe9c070c68f802fd0c4f7efab96ec6b8fe82e95add9c23d970d53d7a5",

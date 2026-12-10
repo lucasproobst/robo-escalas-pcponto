@@ -309,8 +309,8 @@ def _fonetico(t: str) -> str:
 
 
 def candidatos_por_nome(apelido: str, lista: list[tuple[int, str, str]]) -> list[tuple[int, str, str]]:
-    """Quem na lista pode ser 'apelido'. Primeiro nome igual; senão parecido (Susi/Suzi, Evelin/Evelyn,
-    Luiz/Luis, Fredelin/Friedelin); nome completo também funciona."""
+    """Quem na lista pode ser 'apelido'. Primeiro nome igual; senão parecido (z/s, y/i,
+    letras trocadas); nome completo também funciona."""
     import difflib
     alvo = _sem_acento(apelido).split()
     if not alvo:
