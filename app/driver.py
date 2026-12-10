@@ -822,7 +822,8 @@ class Driver:
 
     def fechar(self, janela: str, botao: str | None = None):
         h = self.atual.get(janela)
-        if not h or not user32.IsWindow(h):
+        if not h or not user32.IsWindow(h) or not user32.IsWindowVisible(h):
+            self.atual.pop(janela, None)
             return
         if eh_principal(h):
             self.atual.pop(janela, None)
@@ -1245,6 +1246,30 @@ class Driver:
         self.avisos()
         self.conferir_aba_horarios(hf, periodo, antigo)
 
+    @staticmethod
+    def _aberta(h) -> bool:
+        return bool(h) and bool(user32.IsWindow(h)) and bool(user32.IsWindowVisible(h))
+
+    def _conferir_reabrindo(self, cod_func: int, nome: str, quadro_novo: int):
+        """Reabre o cadastro do funcionário, lê o campo Horário e fecha sem mexer."""
+        self.espera(1.0)
+        self.avisos()
+        self.abrir_funcionario(cod_func, nome)
+        hf = self.atual["funcionario"]
+        self.clicar("fu_aba_principal")
+        v = self.ler_int("fu_horario")
+        if self._aberta(hf):
+            self.clicar("fu_sair")
+            fim = time.time() + 5
+            while time.time() < fim and self._aberta(hf):
+                if not self._descartar_popup():
+                    self.espera(0.3)
+        self.atual.pop("funcionario", None)
+        if v != quadro_novo:
+            self.print_tela("nao_gravou")
+            raise ErroBot(f"Reabri o funcionário e o Horário está {v}, não {quadro_novo}: o PcPonto não gravou.")
+        self.log(f"  Passo 15 ✔ conferido reabrindo: Horário = {quadro_novo} gravado")
+
     def conferir_aba_horarios(self, hf: int, periodo: tuple[str, str], antigo: int):
         """Passo 14: confere na tela a linha digitada (data inicial, data final e código antigo)."""
         try:
@@ -1637,6 +1662,8 @@ class Driver:
                 self.preencher("fu_horario", quadro_novo, "{ENTER}")
                 self.espera(1.5)
                 self.avisos()
+                if not self._aberta(hf):
+                    break
                 agora = self.ler_int("fu_horario")
                 if agora == quadro_novo:
                     break
@@ -1644,6 +1671,11 @@ class Driver:
                 self.print_tela("horario_errado")
                 self.fechar_descartando("funcionario", hf)
                 raise ErroBot(f"Digitei {quadro_novo} + Enter no campo Horário, mas ele ficou {agora}. Não salvei nada.")
+            if not self._aberta(hf):
+                self.log("  a tela do funcionário fechou sozinha depois do Enter – vou reabrir para conferir")
+                self.atual.pop("funcionario", None)
+                self._conferir_reabrindo(cod_func, nome, quadro_novo)
+                return antigo, cod_func
             self.log(f"  Passo 12 ✔ campo Horário = {quadro_novo} (digitado + Enter)")
         if self.horas_esperadas and self.cfg.o("conferir_grade"):  # confere ANTES de salvar
             ok, info = self.conferir_grade(self.horas_esperadas)
@@ -1671,6 +1703,13 @@ class Driver:
         self.log(f"  salvando… esperando {espera:.0f}s (o PcPonto trava um pouco)")
         self.espera(espera * float(self.cfg.data["tempos"].get("velocidade", 1)))
         self.avisos(esperar=1.0)
+        if not self._aberta(hf):
+            self.atual.pop("funcionario", None)
+            if self.cfg.data["opcoes"].get("conferir_reabrindo", False):
+                self._conferir_reabrindo(cod_func, nome, quadro_novo)
+            else:
+                self.log(f"  Passo 15 ✔ salvo (a tela fechou depois do Salvar) – Horário = {quadro_novo}")
+            return antigo, cod_func
         depois = self.ler_int("fu_horario")
         if depois is not None and depois != quadro_novo:
             raise ErroBot(f"Salvei, mas o campo Horário mostra {depois} em vez de {quadro_novo}. Confira no PcPonto.")
