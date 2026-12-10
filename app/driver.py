@@ -1279,15 +1279,29 @@ class Driver:
         self.espera(1.5)
         alvo = None
         l, t, r, b = ret(hd)
+        larg = r - l
+        rx_cod = re.compile(rf"^\D?{cod}(?!\d)")
+        cabecalho_y = None
         for tentativa in range(3):
-            pal = ocr_palavras(l, t + 30, l + int((r - l) * 0.35), t + int((b - t) * 0.88))
-            achados = [p for p in pal if re.sub(r"\D", "", p[0]) == str(cod) and p[0].strip().isdigit()]
+            try:
+                pal = ocr_palavras(l, t + 25, r, t + int((b - t) * 0.88), escala=3)
+            except Exception as e:
+                self.log(f"  (não consegui ler a lista: {e})")
+                pal = []
+            for p in pal:
+                if re.fullmatch(r"C.digo|Descri..o", p[0], re.I):
+                    cabecalho_y = p[2] if cabecalho_y is None else min(cabecalho_y, p[2])
+            achados = [p for p in pal if rx_cod.match(p[0]) and p[1] < l + larg * 0.3]
             if achados:
                 alvo = min(achados, key=lambda p: (p[2], p[1]))
                 break
             if tentativa == 0:
-                self.log(f"  (li na lista: {' '.join(p[0] for p in pal[:25])})")
+                self.log(f"  (li na lista: {' '.join(p[0] for p in pal[:30])})")
             self.espera(1.0)
+        if not alvo and cabecalho_y is not None:
+            # a lista foi filtrada pelo código: a 1ª linha logo abaixo do cabeçalho é a dele
+            self.log("  não li o número, mas a lista está filtrada: uso a 1ª linha (confiro depois)")
+            alvo = (str(cod), l + int(larg * 0.08), cabecalho_y + 26, 0, 0, 0)
         if not alvo:
             self.print_tela("lista_quadros")
             self.fechar_lista(hd)
@@ -1309,9 +1323,14 @@ class Driver:
             raise ErroBot("A lista de quadros não fechou depois de escolher o código.")
         self.atual["funcionario"] = hf
         self.foco(hf)
-        self.espera(1.0)
+        self.espera(1.5)
         self.avisos()
-        self.log(f"  ✔ quadro {cod} escolhido na lupa")
+        agora = self.ler_int("fu_horario")
+        if agora is not None and agora != cod:
+            self.print_tela("horario_errado")
+            self.fechar_descartando("funcionario", hf)
+            raise ErroBot(f"Depois dos dois cliques o campo Horário ficou {agora}, não {cod}. Não salvei nada.")
+        self.log(f"  ✔ quadro {cod} escolhido na lista (campo Horário = {agora if agora is not None else '?'})")
 
     def _edicao_abriu(self, antes, excluir, timeout=15) -> int | None:
         classes = self.cfg.data.get("classes")

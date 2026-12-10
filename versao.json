@@ -1,11 +1,11 @@
 {
-  "versao": "1.12.1",
-  "notas": "Lista de quadros: procura o código na lista e dá dois cliques nele. Lê direito os campos do PcPonto (VB6). Se o funcionário já estiver no quadro novo, não troca de novo.",
+  "versao": "1.12.2",
+  "notas": "Lista de quadros: acha a linha do código, dá dois cliques, confere o campo Horário e só então salva e passa para o próximo.",
   "arquivos": {
-    "app.py": "4d71eb7de7815c77bf72c027c556bf3fee6922b93b6a7fdb7b70e97078d82293",
+    "app.py": "30eea9ff0c7496733dae8338831fb32a3c96d0cc62aa6ad84c5ada0018d6f470",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "a9617127b3069a29b1fdb75c3910a351e103facf5cd8d446916b6c2552be58eb",
-    "driver.py": "977b60816d2092239c536d0e5429cb492072fc7d39ee53c8e38d4c38c4a181b4",
+    "driver.py": "bf7cd80314363c4fc74788caa9007dcd9486a9ddb0c62d63d7df9b04c8618495",
     "runner.py": "7a3bd1d24543c8db10fa818fbdb2f5bfd150364cb8932065167153706aa0fe1c",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
