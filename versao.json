@@ -1,12 +1,12 @@
 {
-  "versao": "1.13.3",
-  "notas": "Funcionários: depois do Salvar a tela fecha e o robô vai direto para o próximo nome.",
+  "versao": "1.14.0",
+  "notas": "Importar alterações: um arquivo de alterações agora JUNTA horários e funcionários novos aos que já existem (não apaga nada). Criação do quadro de horário marcada por padrão.",
   "arquivos": {
-    "app.py": "8af9451881f9e9c94f3a8c7523fe02fca0625f69bf6554b2fe1f19c6c244abe0",
+    "app.py": "e3331e0e3f4ff2ac3dff5690ace01325b4e0ca6cc4def17d35936c597ae8a243",
     "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
     "config.py": "4a1ef82be8e4ceddeaf920e7963c890c9bfbe8fa5b03e658ff33d999e17aeafa",
     "driver.py": "2fbb8832c4efb38451917a03568ed754d296b36c4fdcb2345caa375e4fda331a",
-    "runner.py": "5a1ec9a38206ae37ffa6954640c433e4027c41c3de544af1b627a8bd1c7f440e",
+    "runner.py": "43c37d817a6adfc4dcb7a034b9dbe8248703bebd08fdb00bd9e9bedea0ce9a13",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
 }

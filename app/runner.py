@@ -13,7 +13,7 @@ ETAPAS = {
     "gerar":       "Passo 16: gerar escala",
     "manutencao":  "Passos 17–19: limpar dias antigos e ajustes de DSR na manutenção",
 }
-ETAPAS_PADRAO = {"horario_dia", "funcionario"}
+ETAPAS_PADRAO = {"horario_dia", "quadro", "funcionario"}
 FUNC = {"funcionario", "gerar", "manutencao"}
 
 

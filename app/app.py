@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.13.3"
+VERSAO = "1.14.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -1511,12 +1511,61 @@ class App(ctk.CTk):
                 if sec in self.cfg.data and isinstance(val, dict):
                     self.cfg.data[sec].update(val)
             self.cfg.save()
+        if "trabalho" in d and d.get("mesclar"):
+            resumo = self._mesclar(d["trabalho"])
+            self.salvar_job()
+            self._lista_planos()
+            self._lista_funcs()
+            messagebox.showinfo(APP_NOME, resumo)
+            return
         if "trabalho" in d:
+            if not messagebox.askyesno(APP_NOME, "Este arquivo é um BACKUP completo e vai SUBSTITUIR todos os "
+                                                 "horários e funcionários do robô. Continuar?"):
+                return
             self.job = Job.from_dict(d["trabalho"])
             self.salvar_job()
         self._lista_planos()
         self._lista_funcs()
         messagebox.showinfo(APP_NOME, "Backup importado. Reabra o programa para recarregar todas as telas.")
+
+    def _mesclar(self, dados: dict) -> str:
+        """Junta horários e funcionários de um arquivo de alterações sem apagar o que já existe."""
+        novo = Job.from_dict(dados)
+        mapa, h_novos, h_iguais = {}, 0, 0
+        for p in novo.planos:
+            p.normalizar()
+            igual = next((x for x in self.job.planos if (x.e1, x.s1, x.e2, x.s2) == (p.e1, p.s1, p.e2, p.s2)), None)
+            if igual:
+                mapa[p.id] = igual.id
+                nomes = [n.strip() for n in (igual.funcionarios_txt + "," + p.funcionarios_txt).split(",") if n.strip()]
+                igual.funcionarios_txt = ", ".join(dict.fromkeys(nomes))
+                h_iguais += 1
+            else:
+                self.job.planos.append(p)
+                mapa[p.id] = p.id
+                h_novos += 1
+        f_novos, f_alterados = 0, 0
+        for f in novo.funcionarios:
+            f.plano_id = mapa.get(f.plano_id, f.plano_id)
+            from model import _fonetico
+            prim = _fonetico(f.nome.split()[0]) if f.nome.strip() else ""
+            ex = next((x for x in self.job.funcionarios if (f.codigo and x.codigo == f.codigo)), None) or \
+                next((x for x in self.job.funcionarios if prim and x.nome.strip()
+                      and _fonetico(x.nome.split()[0]) == prim), None)
+            if ex:
+                ex.plano_id = f.plano_id
+                ex.status, ex.msg, ex.etapa_ok = "pendente", "", []
+                if f.codigo:
+                    ex.codigo = f.codigo
+                if len(f.nome.split()) > len(ex.nome.split()):
+                    ex.nome = f.nome
+                f_alterados += 1
+            else:
+                self.job.funcionarios.append(f)
+                f_novos += 1
+        return (f"Alterações importadas:\n• {h_novos} horário(s) novo(s), {h_iguais} já existiam\n"
+                f"• {f_novos} funcionário(s) novo(s), {f_alterados} com horário trocado\n\n"
+                f"Nada que já estava no robô foi apagado.")
 
     # ============================================================ AJUDA
     def _pg_ajuda(self):
