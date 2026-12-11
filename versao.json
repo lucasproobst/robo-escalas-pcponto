@@ -1,12 +1,12 @@
 {
-  "versao": "1.14.2",
-  "notas": "Quando abrir outro funcionário, o robô digita o código certo no campo Código, dá Enter, espera 5 s e segue (nunca salva o funcionário errado).",
+  "versao": "1.14.3",
+  "notas": "Quadro que falta agora é sempre criado pelo menu Cadastros > Quadro de horários antes de mexer no funcionário (não abre mais o quadro por dentro da tela do funcionário).",
   "arquivos": {
-    "app.py": "4280c4f7963fae0aa4aa0333b615ae9d88498dd31a4583b71407b25e8c6d6a53",
+    "app.py": "546a414157e1c0d95347629312f6b250fe16ebdda8378bf68518bfd35dc60fe3",
     "model.py": "bc20140a2e8fc22af9f9fca8188ff6dca6ac6884be9510e390e9d4197b7d48a4",
     "config.py": "4a1ef82be8e4ceddeaf920e7963c890c9bfbe8fa5b03e658ff33d999e17aeafa",
     "driver.py": "7499522fd5a48b361a171e3473512886f020978ca6a8b8d561a16d20e6fd7be9",
-    "runner.py": "43c37d817a6adfc4dcb7a034b9dbe8248703bebd08fdb00bd9e9bedea0ce9a13",
+    "runner.py": "b4a67f460b80946555b4f7f7c4703c5e42a20a3edffe2994ec6769b76d6eb723",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
 }

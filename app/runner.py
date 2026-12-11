@@ -69,12 +69,12 @@ class Runner:
             for f in pend:
                 p = self.job.plano(f.plano_id)
                 self.progresso(feito, total, f"Funcionário {f.codigo or f.nome}")
-                if p.cod_quadro or self.cfg.o("quadro_pelo_funcionario"):
+                if p.cod_quadro:
                     self.processar(f, p)
                 else:
                     f.status, f.msg = "erro", "O horário não tem quadro de horário."
-                    self.log(f"✖ {f.nome or f.codigo}: o horário {p.faixa()} não tem QUADRO. O campo Horário do "
-                             f"funcionário recebe o código do quadro: marque 'Passos 3–10' para o robô criar.")
+                    self.log(f"✖ {f.nome or f.codigo}: o horário {p.faixa()} não tem QUADRO. Não mexi no funcionário: "
+                             f"o quadro desse horário não foi criado (veja o erro do horário acima).")
                     self.erros += 1
                 self.salvar()
                 feito += 1
@@ -134,7 +134,9 @@ class Runner:
                 self.salvar()
             elif p.cod_horario_dia:
                 self.log(f"  já cadastrado antes (código {p.cod_horario_dia})")
-            if "quadro" in self.etapas and not p.cod_quadro:
+            # quadro que falta é sempre criado pelo menu Cadastros > Quadro de horários (caminho que funciona),
+            # nunca por dentro da tela do funcionário
+            if not p.cod_quadro and ("quadro" in self.etapas or (self.etapas & FUNC and precisa_quadro)):
                 igual = next((o for o in self.job.planos if o is not p and o.cod_quadro and not o.dsr_dias
                               and not p.dsr_dias and (o.e1, o.s1, o.e2, o.s2) == (p.e1, p.s1, p.e2, p.s2)), None)
                 if igual:
