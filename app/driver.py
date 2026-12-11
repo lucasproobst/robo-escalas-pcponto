@@ -1708,6 +1708,12 @@ class Driver:
         self.log("  Passo 11 ✔ cadastro do funcionário aberto e conferido")
         self.log(f"  quadro atual: {atual or '?'}  ->  novo: {quadro_novo}  (antigo para o passo 14: {antigo or '-'})")
         self.atual["funcionario"] = hf
+        if quadro_novo and not periodo_antigo and not ja_estava:
+            no_campo = self.ler_int("fu_horario")
+            if no_campo == quadro_novo:           # verificação: já está certo, não precisa salvar de novo
+                self.log(f"  ✔ verificado: o campo Horário JÁ está com o quadro {quadro_novo} – não mudo nada")
+                self.fechar_descartando("funcionario", hf)
+                return antigo, cod_func
         if ja_estava:
             self.log(f"  Passo 12 ✔ o campo Horário já estava com o quadro {quadro_novo}")
         elif self.cfg.data["opcoes"].get("horario_modo", "digitar") == "lupa":

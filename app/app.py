@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.14.3"
+VERSAO = "1.15.0"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -130,6 +130,14 @@ class App(ctk.CTk):
             self.cfg.save()
             self.job.save()
         self._aplicar_pacotes()
+        if not self.cfg.data["opcoes"].get("memoria_semeada"):   # 1.15: a memória começa com o que já foi feito
+            try:
+                from model import Memoria
+                Memoria().semear(self.job)
+                self.cfg.data["opcoes"]["memoria_semeada"] = True
+                self.cfg.save()
+            except Exception:
+                pass
         self.fila: queue.Queue = queue.Queue()
         self.controle: drv.Controle | None = None
         self.rodando = False
@@ -884,6 +892,18 @@ class App(ctk.CTk):
             ctk.CTkCheckBox(esq, text=t, variable=v, font=ctk.CTkFont(size=12),
                             command=self._resumo_execucao).pack(anchor="w", padx=16, pady=4)
             self.ex_etapas[k] = v
+        self.ex_verificar = tk.BooleanVar(value=bool(self.cfg.data["opcoes"].get("verificar_horarios", False)))
+        ctk.CTkSwitch(esq, text="🔎 VERIFICAR HORÁRIOS", variable=self.ex_verificar,
+                      font=ctk.CTkFont(size=12, weight="bold"), command=self._mudou_verificar).pack(
+            anchor="w", padx=16, pady=(10, 0))
+        ctk.CTkLabel(esq, text="Ligado: abre de novo quem o robô já alterou e confere (só salva se estiver "
+                               "diferente). Desligado: pula quem já foi feito.",
+                     text_color=TXT2, wraplength=320, justify="left", anchor="w",
+                     font=ctk.CTkFont(size=11)).pack(fill="x", padx=16)
+        self.ex_memoria = ctk.CTkLabel(esq, text="", text_color=TXT2, wraplength=320, justify="left", anchor="w",
+                                       font=ctk.CTkFont(size=11))
+        self.ex_memoria.pack(fill="x", padx=16, pady=(6, 0))
+        self._mostrar_memoria()
         ctk.CTkLabel(esq, text="Modo", text_color=TXT2, anchor="w").pack(fill="x", padx=16, pady=(14, 2))
         self.ex_modo = ctk.CTkSegmentedButton(esq, values=["Simulação", "Passo a passo", "Automático"])
         self.ex_modo.set("Simulação")
@@ -935,6 +955,30 @@ class App(ctk.CTk):
             ctk.CTkButton(rod, text="🛡 Reabrir como administrador", fg_color=CARD2, hover_color="#2A3042",
                           command=self._reabrir_admin).pack(side="left", padx=8)
         return pg
+
+    def _mudou_verificar(self):
+        self.cfg.data["opcoes"]["verificar_horarios"] = bool(self.ex_verificar.get())
+        self.cfg.save()
+
+    def _mostrar_memoria(self):
+        try:
+            from model import Memoria
+            txt = "🧠 O robô lembra: " + Memoria().resumo() + " já feitos"
+        except Exception:
+            txt = ""
+        if hasattr(self, "ex_memoria"):
+            self.ex_memoria.configure(text=txt)
+
+    def _esquecer_memoria(self):
+        from model import Memoria
+        m = Memoria()
+        if not messagebox.askyesno(APP_NOME, "O robô lembra " + m.resumo() + " que já fez no PcPonto.\n\n"
+                                   "Se esquecer, ele pode CADASTRAR DE NOVO horários e quadros que já existem. "
+                                   "Esquecer mesmo assim?"):
+            return
+        m.esquecer()
+        self._mostrar_memoria()
+        messagebox.showinfo(APP_NOME, "Memória apagada.")
 
     def _reabrir_admin(self):
         import ctypes
@@ -1110,6 +1154,7 @@ class App(ctk.CTk):
             self.mini_lbl.configure(text="⏸ PAUSADO — F9 para continuar")
 
     def _fim(self, res):
+        self._mostrar_memoria()
         self.rodando = False
         import time
         self._ultimo_uso = time.time() + 120     # dá tempo de ler o resultado antes de atualizar
@@ -1469,6 +1514,8 @@ class App(ctk.CTk):
         ctk.CTkButton(bt, text="💾 Salvar configurações", command=self._salva_cfg).pack(side="left")
         ctk.CTkButton(bt, text="Exportar backup", fg_color=CARD2, command=self._exportar).pack(side="left", padx=8)
         ctk.CTkButton(bt, text="Importar backup", fg_color=CARD2, command=self._importar).pack(side="left")
+        ctk.CTkButton(bt, text="🧠 Esquecer memória", fg_color=CARD2,
+                      command=self._esquecer_memoria).pack(side="left", padx=(8, 0))
         ctk.CTkButton(bt, text="🔄 Procurar atualização", fg_color=CARD2,
                       command=lambda: self._checar_atualizacao(manual=True)).pack(side="left", padx=8)
         ctk.CTkLabel(bt, text=f"versão {VERSAO}", text_color=TXT2).pack(side="left", padx=8)

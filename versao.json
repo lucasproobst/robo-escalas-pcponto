@@ -1,12 +1,12 @@
 {
-  "versao": "1.14.3",
-  "notas": "Quadro que falta agora é sempre criado pelo menu Cadastros > Quadro de horários antes de mexer no funcionário (não abre mais o quadro por dentro da tela do funcionário).",
+  "versao": "1.15.0",
+  "notas": "Memória do robô: lembra os horários, quadros e funcionários que já fez e não recadastra nem abre de novo. Opção VERIFICAR HORÁRIOS na tela Executar para conferir os já feitos.",
   "arquivos": {
-    "app.py": "546a414157e1c0d95347629312f6b250fe16ebdda8378bf68518bfd35dc60fe3",
-    "model.py": "bc20140a2e8fc22af9f9fca8188ff6dca6ac6884be9510e390e9d4197b7d48a4",
-    "config.py": "4a1ef82be8e4ceddeaf920e7963c890c9bfbe8fa5b03e658ff33d999e17aeafa",
-    "driver.py": "7499522fd5a48b361a171e3473512886f020978ca6a8b8d561a16d20e6fd7be9",
-    "runner.py": "b4a67f460b80946555b4f7f7c4703c5e42a20a3edffe2994ec6769b76d6eb723",
+    "app.py": "f8c0470093fa1fe986f7258f1cf62df609fd19ecf5daaced7843c6dd04271868",
+    "model.py": "3da4eb1ce75d164905e294102b3da46bda02985eded7a0750a7f141dc030773e",
+    "config.py": "7a386345d93ba8e346d469d551160c60eab00c60c5c63608304e26a899a35f91",
+    "driver.py": "ce023e14cbb64dfd640f795aae08acc692f66dc59572da81df59e6c990bebf58",
+    "runner.py": "99c04411ce5e9c0bb4aa82bf5051f39c88d72ca2f3512af2235a50eca20fde5a",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
 }

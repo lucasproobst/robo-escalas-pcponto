@@ -346,6 +346,92 @@ def palpite(cands: list[tuple[int, str, str]], plano: "Plano | None") -> int:
     return min(range(len(cands)), key=lambda i: nota(cands[i])) if cands else -1
 
 
+# ------------------------------------------------------------------ memória do robô
+class Memoria:
+    """O que o robô já fez no PcPonto, guardado em memoria.json. Não é apagado por 'Zerar códigos',
+    importações ou reinstalação: horários e quadros já criados nunca são recadastrados e funcionários
+    já alterados para o mesmo quadro não são abertos de novo (só com 'Verificar horários' ligado)."""
+
+    def __init__(self, path: Path | None = None):
+        self.path = path or data_dir() / "memoria.json"
+        self.d = {"horarios": {}, "quadros": {}, "funcionarios": {}}
+        try:
+            lido = json.loads(self.path.read_text(encoding="utf-8"))
+            for k in self.d:
+                self.d[k].update(lido.get(k, {}))
+        except Exception:
+            pass
+
+    def save(self):
+        tmp = self.path.with_name(f"memoria.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(self.d, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    @staticmethod
+    def _faixa(p) -> str:
+        t = f"{p.e1}-{p.s1}" + (f",{p.e2}-{p.s2}" if p.e2 else "")
+        return t + (f"|dsr={sorted(p.dsr_dias)}" if p.dsr_dias else "")
+
+    @staticmethod
+    def _chaves(f) -> list[str]:
+        ch = [f"c{f.codigo}"] if f.codigo else []
+        if f.nome.strip():
+            ch.append("n" + _fonetico(" ".join(f.nome.split())))
+        return ch
+
+    def horario(self, p) -> int | None:
+        return self.d["horarios"].get(self._faixa(p))
+
+    def quadro(self, p) -> int | None:
+        return self.d["quadros"].get(self._faixa(p))
+
+    def lembrar_horario(self, p, cod):
+        if cod and self.d["horarios"].get(self._faixa(p)) != cod:
+            self.d["horarios"][self._faixa(p)] = int(cod)
+            self.save()
+
+    def lembrar_quadro(self, p, cod):
+        if cod and self.d["quadros"].get(self._faixa(p)) != cod:
+            self.d["quadros"][self._faixa(p)] = int(cod)
+            self.save()
+
+    def funcionario(self, f) -> dict | None:
+        for c in self._chaves(f):
+            if c in self.d["funcionarios"]:
+                return self.d["funcionarios"][c]
+        return None
+
+    def lembrar_funcionario(self, f, quadro, p):
+        reg = {"codigo": f.codigo, "nome": f.nome, "quadro": quadro, "horario": p.faixa(),
+               "quando": datetime.now().strftime("%d/%m/%Y %H:%M")}
+        for c in self._chaves(f):
+            self.d["funcionarios"][c] = reg
+        self.save()
+
+    def semear(self, job) -> None:
+        """Primeira vez: guarda o que o robô já tinha feito antes de existir a memória."""
+        for p in job.planos:
+            if p.cod_horario_dia and not self.horario(p):
+                self.d["horarios"][self._faixa(p)] = int(p.cod_horario_dia)
+            if p.cod_quadro and not self.quadro(p):
+                self.d["quadros"][self._faixa(p)] = int(p.cod_quadro)
+        for f in job.funcionarios:
+            p = job.plano(f.plano_id)
+            if f.status == "ok" and p and p.cod_quadro and not self.funcionario(f):
+                for c in self._chaves(f):
+                    self.d["funcionarios"][c] = {"codigo": f.codigo, "nome": f.nome, "quadro": p.cod_quadro,
+                                                 "horario": p.faixa(), "quando": "antes da memória"}
+        self.save()
+
+    def esquecer(self):
+        self.d = {"horarios": {}, "quadros": {}, "funcionarios": {}}
+        self.save()
+
+    def resumo(self) -> str:
+        nf = len({(r.get("codigo"), r.get("nome")) for r in self.d["funcionarios"].values()})
+        return f"{len(self.d['horarios'])} horário(s), {len(self.d['quadros'])} quadro(s), {nf} funcionário(s)"
+
+
 # ------------------------------------------------------------------ pacotes de alterações
 # Alterações enviadas pela atualização automática. Os dados vão CIFRADOS: só abrem num
 # computador cujo robô já tem os horários da empresa (a chave sai de pares desses horários),

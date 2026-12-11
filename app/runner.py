@@ -35,6 +35,8 @@ class Runner:
 
     # --------------------------------------------------------------
     def run(self) -> str:
+        from model import Memoria
+        self.mem = Memoria()
         com_func = bool(self.etapas & FUNC)
         if com_func and not self.job.funcionarios:
             self.log("⛔ A lista de Funcionários está vazia. Vá na tela Funcionários e use "
@@ -69,7 +71,15 @@ class Runner:
             for f in pend:
                 p = self.job.plano(f.plano_id)
                 self.progresso(feito, total, f"Funcionário {f.codigo or f.nome}")
-                if p.cod_quadro:
+                lembra = self.mem.funcionario(f) if p.cod_quadro else None
+                if lembra and lembra.get("quadro") == p.cod_quadro and not self.cfg.o("verificar_horarios"):
+                    f.status, f.msg = "ok", f"Já alterado em {lembra.get('quando')} (memória)"
+                    if "funcionario" not in f.etapa_ok:
+                        f.etapa_ok.append("funcionario")
+                    f.codigo = f.codigo or lembra.get("codigo") or 0
+                    self.log(f"🧠 {f.codigo or ''} {f.nome}: já está no quadro {p.cod_quadro} "
+                             f"(alterado em {lembra.get('quando')}) – não abro de novo")
+                elif p.cod_quadro:
                     self.processar(f, p)
                 else:
                     f.status, f.msg = "erro", "O horário não tem quadro de horário."
@@ -122,6 +132,9 @@ class Runner:
         quem = f" — {p.funcionarios_txt}" if p.funcionarios_txt else ""
         self.log(f"══ Horário {p.faixa()} ({fmt_min(p.minutos_dia())}/dia){quem}")
         try:
+            if not p.cod_horario_dia and self.mem.horario(p):
+                p.cod_horario_dia = self.mem.horario(p)
+                self.log(f"  🧠 horário já criado antes (código {p.cod_horario_dia}) – não recadastro")
             if "horario_dia" in self.etapas and not p.cod_horario_dia:
                 igual = self._igual(p)
                 if igual:
@@ -131,11 +144,17 @@ class Runner:
                     self.passo(f"Cadastrar horário por dia {p.faixa()}")
                     p.cod_horario_dia = self._tentar("horário por dia", self.d.criar_horario_dia, p.e1, p.s1, p.e2, p.s2)
                     self.log(f"  ✔ horário por dia cadastrado: código {p.cod_horario_dia}")
+                self.mem.lembrar_horario(p, p.cod_horario_dia)
                 self.salvar()
             elif p.cod_horario_dia:
                 self.log(f"  já cadastrado antes (código {p.cod_horario_dia})")
             # quadro que falta é sempre criado pelo menu Cadastros > Quadro de horários (caminho que funciona),
             # nunca por dentro da tela do funcionário
+            if p.cod_horario_dia:
+                self.mem.lembrar_horario(p, p.cod_horario_dia)
+            if not p.cod_quadro and self.mem.quadro(p):
+                p.cod_quadro = self.mem.quadro(p)
+                self.log(f"  🧠 quadro já criado antes (código {p.cod_quadro}) – não recadastro")
             if not p.cod_quadro and ("quadro" in self.etapas or (self.etapas & FUNC and precisa_quadro)):
                 igual = next((o for o in self.job.planos if o is not p and o.cod_quadro and not o.dsr_dias
                               and not p.dsr_dias and (o.e1, o.s1, o.e2, o.s2) == (p.e1, p.s1, p.e2, p.s2)), None)
@@ -162,6 +181,8 @@ class Runner:
                 self.salvar()
             elif p.cod_quadro:
                 self.log(f"  quadro de horário: código {p.cod_quadro}")
+            if p.cod_quadro:
+                self.mem.lembrar_quadro(p, p.cod_quadro)
             elif self.etapas & FUNC and precisa_quadro and not p.cod_quadro \
                     and not self.cfg.o("quadro_pelo_funcionario"):
                 raise ErroBot(f"O horário '{p.nome}' ainda não tem quadro. Marque a etapa de quadro "
@@ -193,6 +214,7 @@ class Runner:
                 if not f.quadro_antigo:
                     f.quadro_antigo = antigo
                 f.etapa_ok.append("funcionario")
+                self.mem.lembrar_funcionario(f, p.cod_quadro, p)
                 self.salvar()
             if not f.codigo and self.etapas & {"gerar", "manutencao"}:
                 raise ErroBot(f"'{f.nome}' ainda não tem código: marque também os passos 11–15 "
