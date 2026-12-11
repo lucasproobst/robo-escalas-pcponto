@@ -1109,7 +1109,7 @@ class Driver:
                     melhor, area = c, (r - l) * (b - t)
         return melhor
 
-    def achar_nome_na_lista(self, principal: int, busca: str) -> tuple[int, int] | None:
+    def achar_nome_na_lista(self, principal: int, busca: str, plano_b: bool = True) -> tuple[int, int] | None:
         """Depois de pesquisar, lê a tela principal e acha o nome do funcionário na lista."""
         partes = [p for p in busca.split() if len(p) >= 3]
         if not partes or busca.isdigit():
@@ -1139,11 +1139,41 @@ class Driver:
                 lidas = [p[0] for p in pal if re.search(r"[A-Za-z]{3}", p[0])][:20]
                 self.log(f"  (li na lista: {' '.join(lidas) or 'nada'})")
             self.espera(1.2)
-        if lista:                                 # plano B: 1º item da lista
+        if lista and plano_b:                     # plano B: 1º item da lista
             l, t, r, b = ret(lista)
             self.log("  não li o nome; usando o 1º item da lista (o robô confere o nome depois)")
             return l + 70, t + 10
         return None
+
+    def clicar_empresa(self, principal: int, nome: str) -> bool:
+        """Clica no estabelecimento (ex.: 'Doces da Praia') na árvore de Filtros da tela principal."""
+        partes = [p for p in re.split(r"[\s\-–()]+", nome) if len(p) >= 3]
+        if not partes:
+            return False
+        try:
+            pal = self._ler_tela(principal)
+        except Exception as e:
+            self.log(f"  (não consegui ler a tela principal: {e})")
+            return False
+        melhor, nota = None, 0
+        for txt, x, y, *_ in pal:
+            if not self._parece(txt, partes[0]):
+                continue
+            linha = [w for w in pal if abs(w[2] - y) < 10 and 0 < w[1] - x < 450]
+            n = sum(1 for p in partes[1:] if any(self._parece(w[0], p) for w in linha))
+            if re.search(r"produ|capao|canoa|\(\d", " ".join(w[0] for w in linha), re.I):
+                n += 0.5                         # linha da árvore (não um nome na lista de funcionários)
+            if (n >= 1 or len(partes) == 1) and n > nota:
+                melhor, nota = (x, y), n
+        if not melhor:
+            self.log(f"  não achei '{nome}' na árvore de Filtros")
+            return False
+        self.foco(principal)
+        self._mouse.click(coords=melhor)
+        self.log(f"  · cliquei em '{nome}' (Filtros)")
+        self.espera(2.5)
+        self.avisos()
+        return True
 
     def clicar_cadastro_no_menu(self, x: int, y: int) -> bool:
         for txt, cx, cy, _, _, _ in ocr_palavras(x - 40, y - 60, x + 420, y + 480):
@@ -1516,14 +1546,48 @@ class Driver:
         """Como se faz à mão: pesquisa o funcionário na tela principal e dá dois cliques nele."""
         principal = self.achar("principal")
         self.atual["principal"] = principal
+        emp_principal = (self.cfg.data["opcoes"].get("empresa_principal") or "").strip()
+        outras = [e.strip() for e in (self.cfg.data["opcoes"].get("outras_empresas") or "").split(";") if e.strip()]
+        if getattr(self, "empresa_atual", None) and emp_principal:      # volta para a empresa principal
+            if self.clicar_empresa(principal, emp_principal):
+                self.empresa_atual = None
         self.preencher("pr_pesquisar", busca, "{ENTER}")
         self.espera(1.5)
         self.avisos()
         pos = None
         try:
-            pos = self.achar_nome_na_lista(principal, busca)
+            pos = self.achar_nome_na_lista(principal, busca, plano_b=not outras or busca.isdigit())
         except Exception as e:
             self.log(f"  (não consegui ler a lista: {e})")
+        if not pos and outras and not busca.isdigit():
+            for outra in outras:
+                self.log(f"  '{busca}' não está em {emp_principal or 'na empresa aberta'} – procurando em {outra}")
+                if not self.clicar_empresa(principal, outra):
+                    continue
+                self.empresa_atual = outra
+                self.preencher("pr_pesquisar", busca, "{ENTER}")
+                self.espera(1.5)
+                self.avisos()
+                try:
+                    pos = self.achar_nome_na_lista(principal, busca, plano_b=False)
+                except Exception as e:
+                    self.log(f"  (não consegui ler a lista: {e})")
+                if pos:
+                    break
+            if not pos and getattr(self, "empresa_atual", None) and emp_principal:
+                if self.clicar_empresa(principal, emp_principal):
+                    self.empresa_atual = None
+                self.preencher("pr_pesquisar", busca, "{ENTER}")
+                self.espera(1.5)
+            if not pos and not cod and not self.cfg.calibrado("pr_primeiro_func"):
+                self.print_tela("lista")
+                raise ErroBot(f"Não achei '{busca}' nem em {emp_principal} nem em {', '.join(outras)}. "
+                              f"Não cliquei em nada.")
+            if not pos:
+                try:
+                    pos = self.achar_nome_na_lista(principal, busca)  # 1º da lista e vai pelo código
+                except Exception:
+                    pos = None
         if pos:
             self.log(f"  achei '{busca.split()[0]}' na lista")
         elif self.cfg.calibrado("pr_primeiro_func"):

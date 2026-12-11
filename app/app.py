@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.15.0"
+VERSAO = "1.15.1"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -1489,6 +1489,15 @@ class App(ctk.CTk):
         self.cfg_menu = ctk.CTkSegmentedButton(lm, values=["auto", "clique_e_setas"])
         self.cfg_menu.set(self.cfg.data["opcoes"]["estrategia_menu"])
         self.cfg_menu.pack(side="left", padx=8)
+
+        g = secao("Empresas (árvore Filtros da tela principal do PcPonto)")
+        for i, (k, r) in enumerate({"empresa_principal": "Empresa onde procurar primeiro",
+                                    "outras_empresas": "Se não achar, procurar em (separe com ;)"}.items()):
+            f, e = campo(g, r, 260)
+            f.grid(row=0, column=i, sticky="ew", padx=6, pady=4)
+            g.grid_columnconfigure(i, weight=1)
+            set_entry(e, self.cfg.data["opcoes"].get(k, ""))
+            self.cfg_campos[("opcoes", k)] = e
 
         g = secao("Posição dos itens nos menus (0 = primeiro item)")
         nomes_m = {"horario_dia": "Cadastros › Horários por dia", "escala": "Cadastros › Escalas",

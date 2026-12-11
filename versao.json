@@ -1,11 +1,11 @@
 {
-  "versao": "1.15.0",
-  "notas": "Memória do robô: lembra os horários, quadros e funcionários que já fez e não recadastra nem abre de novo. Opção VERIFICAR HORÁRIOS na tela Executar para conferir os já feitos.",
+  "versao": "1.15.1",
+  "notas": "Quem não está em LUCAS PROBST é procurado em Doces da Praia (clica na árvore de Filtros) e depois o robô volta para LUCAS PROBST. Empresas editáveis em Configurações.",
   "arquivos": {
-    "app.py": "f8c0470093fa1fe986f7258f1cf62df609fd19ecf5daaced7843c6dd04271868",
+    "app.py": "e452b756c883cfc914e79fd745a7500dfb7dce029fc713f29b69af4336d1ebb2",
     "model.py": "3da4eb1ce75d164905e294102b3da46bda02985eded7a0750a7f141dc030773e",
-    "config.py": "7a386345d93ba8e346d469d551160c60eab00c60c5c63608304e26a899a35f91",
-    "driver.py": "ce023e14cbb64dfd640f795aae08acc692f66dc59572da81df59e6c990bebf58",
+    "config.py": "919b9dc9b712f8019e6a76cae6c2e7f8ee6cd919f98564bcab8ad52c21016a39",
+    "driver.py": "4ef8ee7f52862cd884a53a9d0cb973cf90e2f466a08958d8ff048a664d7b6daf",
     "runner.py": "99c04411ce5e9c0bb4aa82bf5051f39c88d72ca2f3512af2235a50eca20fde5a",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
