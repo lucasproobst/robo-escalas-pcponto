@@ -1,12 +1,12 @@
 {
-  "versao": "1.15.2",
-  "notas": "Lista oficial de funcionários do PcPonto guardada no robô: códigos e nomes completos acertados sozinhos (também ao importar o .txt e ao iniciar).",
+  "versao": "1.15.3",
+  "notas": "Funcionários sem horário novo podem ficar na lista (o robô pula). Importar arquivo de funcionários só acerta código e nome de quem já tem horário, sem refazer ninguém; nomes repetidos com códigos diferentes não se misturam.",
   "arquivos": {
-    "app.py": "1b9184d0468ca4b7eeb6cfe7534e9ab834e413a1492440f636bbf2e0c765c732",
-    "model.py": "58609536385f9d840c63c71906a5d6625661d345f3f5bc7a27b76703569f3c57",
+    "app.py": "22d0b31e8694b6413b3a28cb346220c3ac62d662d1fd710178e17c74e2fb2ffa",
+    "model.py": "a5dcb4e62716c88d71adab728702d0302858fe488b4afadd08cfc8e5251a6ddd",
     "config.py": "919b9dc9b712f8019e6a76cae6c2e7f8ee6cd919f98564bcab8ad52c21016a39",
     "driver.py": "4ef8ee7f52862cd884a53a9d0cb973cf90e2f466a08958d8ff048a664d7b6daf",
-    "runner.py": "ac475d778d1d3a16d0d3ae4a07a7a78e25edf9c0b620be587fb0458b5871b399",
+    "runner.py": "280812d8533462ec26affcdad88817c24b04ee2f73f7fefe625bbc7a6faa3b1b",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
 }

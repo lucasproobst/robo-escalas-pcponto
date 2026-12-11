@@ -50,6 +50,11 @@ class Runner:
                      "'Criar a partir dos horários' (ou adicione os códigos).")
             return "nada"
         pend = [f for f in self.job.funcionarios if f.status != "ok"] if com_func else []
+        sem = [f for f in pend if not self.job.plano(f.plano_id)]
+        if sem:
+            self.log(f"ℹ {len(sem)} funcionário(s) sem horário novo – não mexo neles: "
+                     + ", ".join(f"{f.codigo or ''} {f.nome.split()[0] if f.nome.strip() else ''}".strip() for f in sem))
+            pend = [f for f in pend if self.job.plano(f.plano_id)]
         ids = [p.id for p in self.job.planos] if self.etapas & {"horario_dia", "quadro"} else []
         for f in pend:
             if f.plano_id not in ids:

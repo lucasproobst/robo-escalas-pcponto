@@ -281,7 +281,7 @@ class Job:
             if not f.codigo and not f.nome.strip():
                 erros.append("Há um funcionário sem código e sem nome.")
             if not self.plano(f.plano_id):
-                erros.append(f"Funcionário {f.codigo}: horário não encontrado.")
+                continue                            # sem horário: o robô pula (não é erro)
             try:
                 f.datas()
                 f.ajustes_resolvidos()

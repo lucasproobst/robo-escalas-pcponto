@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.15.2"
+VERSAO = "1.15.3"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -670,9 +670,10 @@ class App(ctk.CTk):
             p = self.job.plano(f.plano_id)
             tv.insert("", "end", iid=str(i), tags=(f.status,),
                       values=(f.codigo or "—", f.nome,
-                              (f"{p.faixa()}  [cód. {p.cod_quadro or p.cod_horario_dia or '?'}]") if p else "?",
+                              (f"{p.faixa()}  [cód. {p.cod_quadro or p.cod_horario_dia or '?'}]") if p
+                              else "— sem horário novo —",
                               f.quadro_antigo or "auto",
-                              f.inicio_cartao, f.inicio_vigencia or f.inicio_cartao, f.status,
+                              f.inicio_cartao, f.inicio_vigencia or f.inicio_cartao, f.status if p else "—",
                               f.msg or (f"ajustes: {f.ajustes}" if f.ajustes else "")))
         self._atualiza_status()
 
@@ -1654,7 +1655,22 @@ class App(ctk.CTk):
             prim = _fonetico(f.nome.split()[0]) if f.nome.strip() else ""
             ex = next((x for x in self.job.funcionarios if (f.codigo and x.codigo == f.codigo)), None) or \
                 next((x for x in self.job.funcionarios if prim and x.nome.strip()
+                      and not (f.codigo and x.codigo and f.codigo != x.codigo)
                       and _fonetico(x.nome.split()[0]) == prim), None)
+            if ex and not ex.inicio_cartao and f.inicio_cartao:
+                ex.inicio_cartao, ex.inicio_vigencia = f.inicio_cartao, f.inicio_vigencia
+            if ex and not self.job.plano(f.plano_id):   # arquivo sem horário: só acerta código e nome
+                if f.codigo:
+                    ex.codigo = f.codigo
+                if len(f.nome.split()) > len(ex.nome.split()):
+                    ex.nome = f.nome
+                continue
+            if ex and ex.plano_id == f.plano_id:         # mesmo horário: não refaz quem já foi feito
+                if f.codigo:
+                    ex.codigo = f.codigo
+                if len(f.nome.split()) > len(ex.nome.split()):
+                    ex.nome = f.nome
+                continue
             if ex:
                 if ex.plano_id != f.plano_id:      # tira o nome da lista do horário antigo
                     velho = self.job.plano(ex.plano_id)
