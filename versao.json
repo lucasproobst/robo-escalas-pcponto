@@ -1,11 +1,11 @@
 {
-  "versao": "1.15.3",
-  "notas": "Funcionários sem horário novo podem ficar na lista (o robô pula). Importar arquivo de funcionários só acerta código e nome de quem já tem horário, sem refazer ninguém; nomes repetidos com códigos diferentes não se misturam.",
+  "versao": "1.15.4",
+  "notas": "Quadro de horários: o robô lê a grade na tela, digita a segunda célula por célula, confere o que ficou escrito (tenta outros jeitos se precisar) e confere terça a sábado depois de copiar. Se não ficar certo, fecha SEM salvar.",
   "arquivos": {
-    "app.py": "22d0b31e8694b6413b3a28cb346220c3ac62d662d1fd710178e17c74e2fb2ffa",
+    "app.py": "ad90676fbe3d717a2ec48df935f3ff8e11bd8903d90ab8e053645b01bcd60eb3",
     "model.py": "a5dcb4e62716c88d71adab728702d0302858fe488b4afadd08cfc8e5251a6ddd",
     "config.py": "919b9dc9b712f8019e6a76cae6c2e7f8ee6cd919f98564bcab8ad52c21016a39",
-    "driver.py": "4ef8ee7f52862cd884a53a9d0cb973cf90e2f466a08958d8ff048a664d7b6daf",
+    "driver.py": "729f903ecc92a9ac497c2472d73b0b80377e66de1c456c6419cac36a5a2be3f9",
     "runner.py": "280812d8533462ec26affcdad88817c24b04ee2f73f7fefe625bbc7a6faa3b1b",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }

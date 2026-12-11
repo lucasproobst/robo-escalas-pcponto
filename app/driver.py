@@ -972,16 +972,50 @@ class Driver:
         if base and novo == base:
             raise ErroBot("A cópia do quadro não gerou código novo. Confira o botão copiar.")
         self.clicar("qh_aba_fixa")
-        for chave, valor in zip(("qh_seg_e1", "qh_seg_s1", "qh_seg_e2", "qh_seg_s2"), horas):
-            self.clicar(chave)
-            self.teclas(self.cfg.k("qh_apagar_celula"))
-            if valor:
-                self.digitar(valor)
-            self.teclas("{TAB}")
+        self.espera(0.5)
+        hq = self.atual.get("quadro")
+        esperado = [v for v in horas if v]
+        grade = self._grade_quadro(hq) if hq else None
+        if not grade:
+            self.log("  (não consegui ler a grade na tela – preenchendo pelas posições calibradas)")
+            for chave, valor in zip(("qh_seg_e1", "qh_seg_s1", "qh_seg_e2", "qh_seg_s2"), horas):
+                self.clicar(chave)
+                self.teclas(self.cfg.k("qh_apagar_celula"))
+                if valor:
+                    self.digitar(valor)
+                self.teclas("{TAB}")
+        else:
+            cols, dias = grade
+            ok = False
+            for jeito in range(len(self.JEITOS_CELULA)):
+                self._preencher_linha(hq, cols, dias["seg"], horas, jeito, dias)
+                lido = self._ler_linha(hq, "seg")
+                if lido == esperado:
+                    self.log(f"  ✔ segunda-feira conferida na tela: {' '.join(lido)}")
+                    ok = True
+                    break
+                prox = (f" – tentando outro jeito de digitar ({jeito + 2}/{len(self.JEITOS_CELULA)})"
+                        if jeito + 1 < len(self.JEITOS_CELULA) else "")
+                self.log(f"  a segunda ficou {' '.join(lido) or '(vazia)'} em vez de {' '.join(esperado)}{prox}")
+            if not ok:
+                self.print_tela("quadro_grade")
+                self.fechar_descartando("quadro", hq)
+                raise ErroBot("Não consegui colocar o horário na grade do quadro (a segunda não ficou "
+                              f"{' '.join(esperado)}). Fechei SEM salvar. Mande o print/log para ajustar.")
         self.clicar("qh_copiar_seta")
         self.espera(0.4)
         self.teclas(self.cfg.k("qh_menu_seg_a_sab"))
         self.avisos(esperar=0.4)
+        if grade:
+            self.espera(0.6)
+            ruins = [d_ for d_ in ("ter", "qua", "qui", "sex", "sab")
+                     if d_ in grade[1] and self._ler_linha(hq, d_) != esperado]
+            if ruins:
+                self.print_tela("quadro_grade")
+                self.fechar_descartando("quadro", hq)
+                raise ErroBot(f"Depois de 'Copiar horários', {', '.join(ruins)} não ficaram com "
+                              f"{' '.join(esperado)}. Fechei SEM salvar.")
+            self.log("  ✔ terça a sábado conferidos na tela")
         if descricao:
             self.preencher("qh_descricao", descricao[:60])
         self.salvar("qh_salvar")
@@ -990,6 +1024,81 @@ class Driver:
             raise ErroBot("Não consegui ler o código do quadro novo.")
         self.fechar("quadro", "qh_sair")
         return novo
+
+    # ---------------------------------------------------------------- grade Fixa do quadro (pela tela)
+    # jeitos de digitar numa célula da grade (o PcPonto às vezes pula sozinho para a próxima célula)
+    JEITOS_CELULA = ("clique+apaga+digita+tab", "clique+digita", "2cliques+digita+enter", "clique+F2+digita+enter")
+
+    def _grade_quadro(self, h: int):
+        """Lê a grade Fixa: posição x das 4 colunas (Entrada, Saída, Entrada, Saída) e y de cada dia."""
+        try:
+            pal = self._ler_tela(h)
+        except Exception as e:
+            self.log(f"  (leitura da tela falhou: {e})")
+            return None
+        dias = {}
+        for t, x, y, *_ in pal:
+            k = re.sub(r"[^a-z]", "", self._sem_acento_txt(t))
+            if k in ("dom", "seg", "ter", "qua", "qui", "sex", "sab") and k not in dias:
+                dias[k] = y
+        cab = [p for p in pal if re.fullmatch(r"dia", self._sem_acento_txt(p[0]).strip(" .:"))
+               and "seg" in dias and p[2] < dias["seg"]]
+        if "seg" not in dias or not cab:
+            return None
+        hx, hy = cab[-1][1], cab[-1][2]
+        tit = sorted([p for p in pal if abs(p[2] - hy) < 9 and p[1] > hx + 8], key=lambda p: p[1])
+        tit = [p for p in tit if re.match(r"(entr|sa[ií]|said)", self._sem_acento_txt(p[0]))]
+        if len(tit) < 4:
+            return None
+        self._colunas_quadro = [p[1] for p in tit[:4]]
+        self._dias_quadro = dias
+        return self._colunas_quadro, dias
+
+    @staticmethod
+    def _sem_acento_txt(t: str) -> str:
+        import unicodedata
+        return "".join(c for c in unicodedata.normalize("NFD", (t or "").lower()) if unicodedata.category(c) != "Mn")
+
+    def _ler_linha(self, h: int, dia: str) -> list[str]:
+        """Horários escritos numa linha da grade (lidos na tela), da esquerda para a direita."""
+        cols, dias = getattr(self, "_colunas_quadro", None), getattr(self, "_dias_quadro", {})
+        if not cols or dia not in dias:
+            return []
+        l, t, r, b = ret(h)
+        y = dias[dia]
+        try:
+            pal = ocr_palavras(min(cols) - 40, y - 10, max(cols) + 40, y + 10)
+        except Exception:
+            return []
+        out = []
+        for txt, x, *_ in sorted(pal, key=lambda p: p[1]):
+            out += horas_no_texto(txt)
+        return out
+
+    def _preencher_linha(self, h: int, cols, y: int, horas, jeito: int, dias):
+        nome = self.JEITOS_CELULA[jeito]
+        neutro = (cols[0] - 60, dias.get("dom", y - 20))      # nome do dia: tira o foco da célula
+        for x, valor in zip(cols, horas):
+            if nome == "2cliques+digita+enter":
+                self._mouse.double_click(coords=(x, y))
+            else:
+                self._mouse.click(coords=(x, y))
+            self.espera(0.15)
+            if nome == "clique+F2+digita+enter":
+                self.teclas("{F2}")
+            if nome == "clique+apaga+digita+tab":                 # o jeito antigo, igual ao de antes
+                self.teclas(self.cfg.k("qh_apagar_celula"))
+            elif nome != "clique+digita":
+                self.teclas("{END}" + "{BACKSPACE}" * 6 + self.cfg.k("qh_apagar_celula"))
+            if valor:
+                self.digitar(valor)
+            if nome == "clique+apaga+digita+tab":
+                self.teclas("{TAB}")
+            elif nome != "clique+digita":
+                self.teclas("{ENTER}")
+            self.espera(0.15)
+        self._mouse.click(coords=neutro)
+        self.espera(0.4)
 
     # ================================================================ achar sozinho (leitura da tela)
     def _ponto_auto(self, chave: str, h: int, x: int, y: int):
