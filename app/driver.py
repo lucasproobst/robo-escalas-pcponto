@@ -618,7 +618,7 @@ class Driver:
             return None
 
     # ------------------------------------------------------------- avisos
-    def avisos(self, esperar: float = 0.0) -> list[str]:
+    def avisos(self, esperar: float = 0.0, nao_salvar: bool = False) -> list[str]:
         """Trata janelas de confirmação/aviso do PcPonto. Retorna os títulos vistos."""
         vistos = []
         fim = time.time() + esperar
@@ -652,6 +652,15 @@ class Driver:
                         self.foco(h)
                         self.teclas("{ENTER}")
                         raise ErroBot(f"O PcPonto mostrou um erro: {tit} {msg}")
+                    if nao_salvar and re.search(r"salv|grav|alter|modific", tudo, re.I):
+                        self.foco(h)
+                        self.teclas("n")                  # NÃO salva o funcionário errado
+                        self.espera(0.6)
+                        if user32.IsWindow(h) and user32.IsWindowVisible(h):
+                            self.teclas("{ESC}")
+                        self.log("  respondi NÃO (não salvar) ao trocar de funcionário")
+                        achou = True
+                        continue
                     seguro = re.search(r"salv|grava|sucesso|conclu|atualiz|gerad|alterad", msg, re.I)
                     if self.cfg.o("confirmar_avisos") and seguro:
                         self.foco(h)
@@ -1474,7 +1483,36 @@ class Driver:
             self.espera(0.25)
         return None
 
-    def abrir_funcionario_principal(self, busca: str) -> int:
+    def ir_para_codigo(self, cod: int) -> int:
+        """Abriu OUTRO funcionário: digita o código certo no campo Código, dá Enter e espera carregar."""
+        hf = self.atual["funcionario"]
+        antes = titulo(hf)
+        self.log(f"  abriu outro funcionário ({antes or '?'}) – digitando o código {cod} no campo Código + Enter")
+        self.foco(hf)
+        self.preencher("fu_codigo", cod, "{ENTER}")
+        espera = float(self.cfg.data["tempos"].get("abrir_funcionario", 5)) * float(
+            self.cfg.data["tempos"].get("velocidade", 1))
+        self.log(f"  esperando o cadastro do código {cod} carregar ({espera:.0f}s)")
+        self.espera(espera)
+        self.avisos(nao_salvar=True)
+        if not (user32.IsWindow(hf) and user32.IsWindowVisible(hf)):
+            h2 = procurar("funcionario", self.meu_pid, self.pid, self.cfg.data.get("classes"), forte=True)
+            if not h2 or eh_principal(h2):
+                raise ErroBot(f"Digitei o código {cod} + Enter e a tela do funcionário fechou. Não alterei nada.")
+            hf = self.atual["funcionario"] = h2
+        fim = time.time() + 10
+        lido = self.ler_int("fu_codigo")
+        while time.time() < fim and lido != cod:
+            self.espera(0.5)
+            lido = self.ler_int("fu_codigo")
+        self.foco(hf)
+        if lido is not None and lido != cod:
+            self.fechar_descartando("funcionario", hf)
+            raise ErroBot(f"Digitei o código {cod} + Enter, mas o campo Código ficou {lido}. Não alterei nada.")
+        self.log(f"  ✔ cadastro do código {cod} carregado ({titulo(hf) or 'sem título'})")
+        return hf
+
+    def abrir_funcionario_principal(self, busca: str, cod: int = 0) -> int:
         """Como se faz à mão: pesquisa o funcionário na tela principal e dá dois cliques nele."""
         principal = self.achar("principal")
         self.atual["principal"] = principal
@@ -1490,7 +1528,15 @@ class Driver:
             self.log(f"  achei '{busca.split()[0]}' na lista")
         elif self.cfg.calibrado("pr_primeiro_func"):
             pos = self.xy("pr_primeiro_func")
-        else:
+        elif cod:
+            self.log(f"  não achei '{busca}' na lista – abro o 1º da lista e vou pelo código {cod}")
+            self.preencher("pr_pesquisar", "", "{ENTER}")
+            self.espera(1.5)
+            lista = self._lista_principal(principal)
+            if lista:
+                l, t, r, b = ret(lista)
+                pos = (l + 70, t + 10)
+        if not pos:
             self.print_tela("lista")
             raise ErroBot(f"Pesquisei '{busca}', mas não achei o nome na lista da tela principal. Não cliquei em nada.")
         for tentativa in ("botão direito > Cadastro", "dois cliques", "Enter"):
@@ -1539,7 +1585,7 @@ class Driver:
             busca = nome or str(cod_func)
             if not busca:
                 raise ErroBot("Funcionário sem código e sem nome.")
-            return self.abrir_funcionario_principal(busca)
+            return self.abrir_funcionario_principal(busca, cod_func)
         hb = self.abrir("funcionario_busca")
         busca = str(cod_func) if cod_func else nome
         if not busca:
@@ -1604,18 +1650,29 @@ class Driver:
             tit = titulo(self.atual["funcionario"])          # 'Cadastro de funcionários - Alteração (NOME)'
             mt = re.search(r"\(([^)]+)\)\s*$", tit)
             lido_nome = mt.group(1) if mt else self.ler("fu_nome")
-            if lido_nome and norm(nome.split()[0]) not in norm(lido_nome):
+            def bate_nome(lido_):
+                return bool(lido_) and (norm(nome.split()[0]) in norm(lido_) or any(
+                    self._parece(p, nome.split()[0]) for p in lido_.split()[:2]))
+
+            if lido_nome and not bate_nome(lido_nome) and cod_func:
+                self.ir_para_codigo(cod_func)
+                tit = titulo(self.atual["funcionario"])
+                mt = re.search(r"\(([^)]+)\)\s*$", tit)
+                lido_nome = mt.group(1) if mt else self.ler("fu_nome")
+                if lido_nome and not bate_nome(lido_nome):
+                    self.fechar_descartando("funcionario", self.atual["funcionario"])
+                    raise ErroBot(f"O código {cod_func} é '{lido_nome}', não '{nome}'. Não alterei nada. "
+                                  f"Confira o código desse funcionário.")
+            if lido_nome and not bate_nome(lido_nome):
                 self.fechar_descartando("funcionario", self.atual["funcionario"])
-                raise ErroBot(f"Abriu '{lido_nome}' em vez de '{nome}'. Não alterei nada. Confira o nome "
-                              f"(ou informe o código) desse funcionário.")
+                raise ErroBot(f"Abriu '{lido_nome}' em vez de '{nome}' e ele não tem código no robô para eu "
+                              f"digitar. Não alterei nada. Coloque o código dele na tela Funcionários.")
             if lido_nome:
                 self.log(f"  conferido: '{lido_nome}'")
         lido = self.ler_int("fu_codigo")
         if cod_func and lido is not None and lido != cod_func and self.cfg.o("funcionario_modo") == "principal":
             # mesmo nome em mais de um cadastro: tenta pesquisar pelo código
-            self.log(f"  abriu o código {lido}, mas é o {cod_func} – pesquisando pelo código")
-            self.fechar_descartando("funcionario", self.atual["funcionario"])
-            self.abrir_funcionario_principal(str(cod_func))
+            self.ir_para_codigo(cod_func)
             lido = self.ler_int("fu_codigo")
         if cod_func and lido is not None and lido != cod_func:
             self.fechar_descartando("funcionario", self.atual["funcionario"])

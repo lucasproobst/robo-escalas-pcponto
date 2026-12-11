@@ -1,11 +1,11 @@
 {
-  "versao": "1.14.0",
-  "notas": "Importar alterações: um arquivo de alterações agora JUNTA horários e funcionários novos aos que já existem (não apaga nada). Criação do quadro de horário marcada por padrão.",
+  "versao": "1.14.2",
+  "notas": "Quando abrir outro funcionário, o robô digita o código certo no campo Código, dá Enter, espera 5 s e segue (nunca salva o funcionário errado).",
   "arquivos": {
-    "app.py": "e3331e0e3f4ff2ac3dff5690ace01325b4e0ca6cc4def17d35936c597ae8a243",
-    "model.py": "0e6e2f9597eef02eaf235aaf350c69e1b512a8357ec6fbcbe16c8bc81f5bd8f9",
+    "app.py": "4280c4f7963fae0aa4aa0333b615ae9d88498dd31a4583b71407b25e8c6d6a53",
+    "model.py": "bc20140a2e8fc22af9f9fca8188ff6dca6ac6884be9510e390e9d4197b7d48a4",
     "config.py": "4a1ef82be8e4ceddeaf920e7963c890c9bfbe8fa5b03e658ff33d999e17aeafa",
-    "driver.py": "2fbb8832c4efb38451917a03568ed754d296b36c4fdcb2345caa375e4fda331a",
+    "driver.py": "7499522fd5a48b361a171e3473512886f020978ca6a8b8d561a16d20e6fd7be9",
     "runner.py": "43c37d817a6adfc4dcb7a034b9dbe8248703bebd08fdb00bd9e9bedea0ce9a13",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }

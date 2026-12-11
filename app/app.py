@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.14.0"
+VERSAO = "1.14.2"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -129,6 +129,7 @@ class App(ctk.CTk):
             self.cfg.data["opcoes"]["reset_1_3"] = True
             self.cfg.save()
             self.job.save()
+        self._aplicar_pacotes()
         self.fila: queue.Queue = queue.Queue()
         self.controle: drv.Controle | None = None
         self.rodando = False
@@ -789,17 +790,18 @@ class App(ctk.CTk):
             messagebox.showerror(APP_NOME, "Preencha '1º dia do cartão' e 'Horário novo a partir de' "
                                            "(valem para todos os funcionários criados).")
             return
-        existentes = {f.nome.strip().lower() for f in self.job.funcionarios}
-        existentes |= {f.nome.strip().split()[0].lower() for f in self.job.funcionarios if f.nome.strip()}
+        from model import _fonetico
+        existentes = {_fonetico(f.nome.strip()) for f in self.job.funcionarios}
+        existentes |= {_fonetico(f.nome.strip().split()[0]) for f in self.job.funcionarios if f.nome.strip()}
         novos = 0
         for p in self.job.planos:
             for nome in [n.strip() for n in p.funcionarios_txt.split(",") if n.strip()]:
-                if nome.lower() in existentes:
+                if _fonetico(nome) in existentes:
                     continue
                 self.job.funcionarios.append(Funcionario(codigo=0, nome=nome, plano_id=p.id, inicio_cartao=ini,
                                                          inicio_vigencia=vig or ini,
                                                          quadro_antigo=int_ou_none(self.f_antigo.get())))
-                existentes.add(nome.lower())
+                existentes.add(_fonetico(nome))
                 novos += 1
         self.salvar_job()
         self._lista_funcs()
@@ -1528,6 +1530,30 @@ class App(ctk.CTk):
         self._lista_funcs()
         messagebox.showinfo(APP_NOME, "Backup importado. Reabra o programa para recarregar todas as telas.")
 
+    def _aplicar_pacotes(self):
+        """Aplica alterações de horários que chegaram pela atualização automática (uma vez cada)."""
+        from model import PACOTES, abrir_pacote
+        feitos = self.cfg.data["opcoes"].setdefault("pacotes", [])
+        for pac in PACOTES:
+            if pac.get("id") in feitos:
+                continue
+            try:
+                d = abrir_pacote(pac, [p.faixa() for p in self.job.planos])
+            except Exception:
+                d = None
+            if d is None:
+                continue
+            resumo = self._mesclar(d["trabalho"])
+            usados = {f.plano_id for f in self.job.funcionarios}
+            tirar = set(d.get("remover_faixas", []))
+            self.job.planos = [p for p in self.job.planos
+                               if not (p.faixa() in tirar and not p.cod_horario_dia and p.id not in usados)]
+            feitos.append(pac["id"])
+            self.cfg.save()
+            self.job.save()
+            aviso = d.get("aviso", "Horários atualizados.") + "\n\n" + resumo
+            self.after(1200, lambda t=aviso: messagebox.showinfo(APP_NOME, t))
+
     def _mesclar(self, dados: dict) -> str:
         """Junta horários e funcionários de um arquivo de alterações sem apagar o que já existe."""
         novo = Job.from_dict(dados)
@@ -1553,6 +1579,12 @@ class App(ctk.CTk):
                 next((x for x in self.job.funcionarios if prim and x.nome.strip()
                       and _fonetico(x.nome.split()[0]) == prim), None)
             if ex:
+                if ex.plano_id != f.plano_id:      # tira o nome da lista do horário antigo
+                    velho = self.job.plano(ex.plano_id)
+                    if velho:
+                        velho.funcionarios_txt = ", ".join(
+                            n.strip() for n in velho.funcionarios_txt.split(",")
+                            if n.strip() and _fonetico(n.strip().split()[0]) != prim)
                 ex.plano_id = f.plano_id
                 ex.status, ex.msg, ex.etapa_ok = "pendente", "", []
                 if f.codigo:

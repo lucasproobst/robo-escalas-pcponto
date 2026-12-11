@@ -1,8 +1,13 @@
 """Modelo de dados do PcPonto Bot: planos de horário, funcionários e cálculo das etapas."""
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import itertools
 import json
 import os
+import secrets
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -339,3 +344,54 @@ def palpite(cands: list[tuple[int, str, str]], plano: "Plano | None") -> int:
             dif = abs(int(hs[0][0]) * 60 + int(hs[0][1]) - minutos(plano.e1))
         return (dif, -cod)
     return min(range(len(cands)), key=lambda i: nota(cands[i])) if cands else -1
+
+
+# ------------------------------------------------------------------ pacotes de alterações
+# Alterações enviadas pela atualização automática. Os dados vão CIFRADOS: só abrem num
+# computador cujo robô já tem os horários da empresa (a chave sai de pares desses horários),
+# então nomes e horários dos funcionários não ficam legíveis no GitHub.
+
+def _fluxo(chave: bytes, n: int) -> bytes:
+    out = b""
+    i = 0
+    while len(out) < n:
+        out += hashlib.sha256(chave + i.to_bytes(8, "big")).digest()
+        i += 1
+    return out[:n]
+
+
+def _chave_par(a: str, b: str) -> bytes:
+    x, y = sorted((a.strip(), b.strip()))
+    return hashlib.sha256(f"pcponto-bot|{x}|{y}".encode()).digest()
+
+
+def selar(dados: dict, faixas: list[str]) -> dict:
+    k = secrets.token_bytes(32)
+    bruto = json.dumps(dados, ensure_ascii=False).encode()
+    cif = bytes(a ^ b for a, b in zip(bruto, _fluxo(k, len(bruto))))
+    portas = []
+    for a, b in itertools.combinations(sorted(set(faixas)), 2):
+        p = _chave_par(a, b)
+        portas.append([hashlib.sha256(p + b"chk").hexdigest()[:12],
+                       bytes(x ^ y for x, y in zip(k, p)).hex()])
+    return {"portas": portas, "dados": base64.b64encode(cif).decode(),
+            "tag": hmac.new(k, cif, hashlib.sha256).hexdigest()}
+
+
+def abrir_pacote(pac: dict, faixas: list[str]) -> dict | None:
+    portas = {c: w for c, w in pac.get("portas", [])}
+    cif = base64.b64decode(pac["dados"])
+    for a, b in itertools.combinations(sorted(set(faixas)), 2):
+        p = _chave_par(a, b)
+        w = portas.get(hashlib.sha256(p + b"chk").hexdigest()[:12])
+        if not w:
+            continue
+        k = bytes(x ^ y for x, y in zip(bytes.fromhex(w), p))
+        if hmac.compare_digest(hmac.new(k, cif, hashlib.sha256).hexdigest(), pac["tag"]):
+            return json.loads(bytes(x ^ y for x, y in zip(cif, _fluxo(k, len(cif)))).decode())
+    return None
+
+
+# PACOTES-INICIO
+PACOTES: list[dict] = []
+# PACOTES-FIM
