@@ -37,6 +37,13 @@ class Runner:
     def run(self) -> str:
         from model import Memoria
         self.mem = Memoria()
+        if self.mem.lista():                       # códigos pela lista oficial do PcPonto
+            from model import corrigir_codigos
+            feitos, _ = corrigir_codigos(self.job, self.mem.lista())
+            for t in feitos:
+                self.log(f"🧠 código pela lista do PcPonto: {t}")
+            if feitos:
+                self.salvar()
         com_func = bool(self.etapas & FUNC)
         if com_func and not self.job.funcionarios:
             self.log("⛔ A lista de Funcionários está vazia. Vá na tela Funcionários e use "

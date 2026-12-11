@@ -20,7 +20,7 @@ import updater
 from runner import ETAPAS, ETAPAS_PADRAO, Runner
 
 APP_NOME = "Robô de Escalas – PcPonto"
-VERSAO = "1.15.1"
+VERSAO = "1.15.2"
 ACCENT = "#3B82F6"
 BG = "#0F1117"
 CARD = "#171A23"
@@ -764,6 +764,11 @@ class App(ctk.CTk):
         if not lista:
             messagebox.showerror(APP_NOME, "Não achei funcionários nesse arquivo (esperava 'Código  Nome ...').")
             return
+        try:
+            from model import Memoria
+            Memoria().guardar_lista(lista)
+        except Exception:
+            pass
         feitos, pulados = [], []
         for f in self.job.funcionarios:
             if not f.nome:
@@ -1599,7 +1604,23 @@ class App(ctk.CTk):
                 d = None
             if d is None:
                 continue
-            resumo = self._mesclar(d["trabalho"])
+            resumo = self._mesclar(d["trabalho"]) if "trabalho" in d else ""
+            if d.get("lista_pcponto"):
+                from model import Memoria, corrigir_codigos
+                mem = Memoria()
+                mem.guardar_lista(d["lista_pcponto"])
+                por_cod = {c: n for c, n, _ in mem.lista()}
+                from model import _fonetico
+                for fx in d.get("fixar", []):          # escolhas feitas pelo Lucas (nomes repetidos)
+                    for f in self.job.funcionarios:
+                        if f.nome.strip() and _fonetico(f.nome.split()[0]) == _fonetico(fx["primeiro"]) \
+                                and f.codigo not in por_cod and fx["codigo"] in por_cod:
+                            f.codigo, f.nome = fx["codigo"], por_cod[fx["codigo"]]
+                feitos, duvidas = corrigir_codigos(self.job, mem.lista())
+                resumo += (f"{len(feitos)} funcionário(s) com código e nome acertados pela lista do PcPonto "
+                           f"({len(mem.lista())} funcionários).")
+                if duvidas:
+                    resumo += "\n\nConfira na tela Funcionários:\n• " + "\n• ".join(duvidas)
             usados = {f.plano_id for f in self.job.funcionarios}
             tirar = set(d.get("remover_faixas", []))
             self.job.planos = [p for p in self.job.planos
@@ -1651,6 +1672,12 @@ class App(ctk.CTk):
             else:
                 self.job.funcionarios.append(f)
                 f_novos += 1
+        try:
+            from model import Memoria, corrigir_codigos
+            if Memoria().lista():
+                corrigir_codigos(self.job, Memoria().lista())
+        except Exception:
+            pass
         return (f"Alterações importadas:\n• {h_novos} horário(s) novo(s), {h_iguais} já existiam\n"
                 f"• {f_novos} funcionário(s) novo(s), {f_alterados} com horário trocado\n\n"
                 f"Nada que já estava no robô foi apagado.")

@@ -330,8 +330,11 @@ def candidatos_por_nome(apelido: str, lista: list[tuple[int, str, str]]) -> list
     fon = [x for x, p in primeiro if _fonetico(p[0]) == _fonetico(alvo[0])]
     if fon:
         return fon
-    return [x for x, p in primeiro
-            if difflib.SequenceMatcher(None, _fonetico(alvo[0]), _fonetico(p[0])).ratio() >= 0.85]
+    perto = [x for x, p in primeiro
+             if difflib.SequenceMatcher(None, _fonetico(alvo[0]), _fonetico(p[0])).ratio() >= 0.85]
+    if perto:
+        return perto
+    return [x for x, p in primeiro if _fonetico(alvo[0]) in [_fonetico(w) for w in p[1:]]]   # pelo 2º nome
 
 
 def palpite(cands: list[tuple[int, str, str]], plano: "Plano | None") -> int:
@@ -354,11 +357,12 @@ class Memoria:
 
     def __init__(self, path: Path | None = None):
         self.path = path or data_dir() / "memoria.json"
-        self.d = {"horarios": {}, "quadros": {}, "funcionarios": {}}
+        self.d = {"horarios": {}, "quadros": {}, "funcionarios": {}, "lista": []}
         try:
             lido = json.loads(self.path.read_text(encoding="utf-8"))
-            for k in self.d:
+            for k in ("horarios", "quadros", "funcionarios"):
                 self.d[k].update(lido.get(k, {}))
+            self.d["lista"] = lido.get("lista", [])
         except Exception:
             pass
 
@@ -424,12 +428,53 @@ class Memoria:
         self.save()
 
     def esquecer(self):
-        self.d = {"horarios": {}, "quadros": {}, "funcionarios": {}}
+        lista = self.d.get("lista", [])          # a lista de funcionários do PcPonto continua
+        self.d = {"horarios": {}, "quadros": {}, "funcionarios": {}, "lista": lista}
         self.save()
+
+    def guardar_lista(self, lista) -> None:
+        """Lista oficial de funcionários do PcPonto: [(código, nome completo), ...]."""
+        self.d["lista"] = [[int(c), str(n)] for c, n, *_ in lista]
+        self.save()
+
+    def lista(self) -> list[tuple[int, str, str]]:
+        return [(int(c), n, "") for c, n in self.d.get("lista", [])]
 
     def resumo(self) -> str:
         nf = len({(r.get("codigo"), r.get("nome")) for r in self.d["funcionarios"].values()})
         return f"{len(self.d['horarios'])} horário(s), {len(self.d['quadros'])} quadro(s), {nf} funcionário(s)"
+
+
+def corrigir_codigos(job, lista) -> tuple[list[str], list[str]]:
+    """Acerta código e nome completo de cada funcionário do robô pela lista oficial do PcPonto.
+    Código que está na lista manda (só completa o nome); sem código, ou com código que não existe
+    na lista, procura pelo nome e só usa se houver UM candidato. Retorna (alterados, dúvidas)."""
+    por_cod = {c: n for c, n, *_ in lista}
+    feitos, duvidas = [], []
+    for f in job.funcionarios:
+        antes = (f.codigo, f.nome)
+        if f.codigo and f.codigo in por_cod:
+            cands = candidatos_por_nome(f.nome, lista) if f.nome.strip() else []
+            if not f.nome.strip() or any(c == f.codigo for c, *_ in cands) or not cands:
+                f.nome = por_cod[f.codigo]
+            else:                                   # código de outra pessoa: o nome decide, se for único
+                if len(cands) == 1:
+                    f.codigo, f.nome = cands[0][0], cands[0][1]
+                else:
+                    duvidas.append(f"{f.nome} (código {f.codigo} é de {por_cod[f.codigo]})")
+        elif f.nome.strip():
+            cands = candidatos_por_nome(f.nome, lista)
+            if len(cands) == 1:
+                f.codigo, f.nome = cands[0][0], cands[0][1]
+            elif cands:
+                duvidas.append(f"{f.nome}: " + " / ".join(f"{c} {n}" for c, n, *_ in cands))
+            else:
+                duvidas.append(f"{f.nome}: não está na lista do PcPonto")
+        if (f.codigo, f.nome) != antes:
+            if antes[0] and antes[0] != f.codigo:
+                f.status, f.msg, f.etapa_ok = "pendente", "", []
+            feitos.append(f"{f.codigo} – {f.nome}")
+    return feitos, duvidas
 
 
 # ------------------------------------------------------------------ pacotes de alterações

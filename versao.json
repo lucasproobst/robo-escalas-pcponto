@@ -1,12 +1,12 @@
 {
-  "versao": "1.15.1",
-  "notas": "Quem não está em LUCAS PROBST é procurado em Doces da Praia (clica na árvore de Filtros) e depois o robô volta para LUCAS PROBST. Empresas editáveis em Configurações.",
+  "versao": "1.15.2",
+  "notas": "Lista oficial de funcionários do PcPonto guardada no robô: códigos e nomes completos acertados sozinhos (também ao importar o .txt e ao iniciar).",
   "arquivos": {
-    "app.py": "e452b756c883cfc914e79fd745a7500dfb7dce029fc713f29b69af4336d1ebb2",
-    "model.py": "3da4eb1ce75d164905e294102b3da46bda02985eded7a0750a7f141dc030773e",
+    "app.py": "1b9184d0468ca4b7eeb6cfe7534e9ab834e413a1492440f636bbf2e0c765c732",
+    "model.py": "58609536385f9d840c63c71906a5d6625661d345f3f5bc7a27b76703569f3c57",
     "config.py": "919b9dc9b712f8019e6a76cae6c2e7f8ee6cd919f98564bcab8ad52c21016a39",
     "driver.py": "4ef8ee7f52862cd884a53a9d0cb973cf90e2f466a08958d8ff048a664d7b6daf",
-    "runner.py": "99c04411ce5e9c0bb4aa82bf5051f39c88d72ca2f3512af2235a50eca20fde5a",
+    "runner.py": "ac475d778d1d3a16d0d3ae4a07a7a78e25edf9c0b620be587fb0458b5871b399",
     "updater.py": "abeb449f57cbfe739433559dd3c550a4fd952a8161492e1e38f2c46017f068ea"
   }
 }
